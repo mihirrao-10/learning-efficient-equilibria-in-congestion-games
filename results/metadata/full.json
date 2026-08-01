@@ -1,0 +1,91 @@
+{
+  "config": {
+    "algorithm_parameters": {
+      "best_response": {
+        "schedule": "seeded_random",
+        "tie_breaking": "seeded"
+      },
+      "fictitious_play": {
+        "tie_breaking": "seeded"
+      },
+      "hedge": {
+        "learning_rate": 0.55,
+        "learning_rate_schedule": "decaying"
+      },
+      "independent_q": {
+        "exploration": 0.25,
+        "exploration_schedule": "decaying",
+        "learning_rate": 0.28,
+        "learning_rate_schedule": "decaying"
+      }
+    },
+    "algorithms": [
+      "best_response",
+      "fictitious_play",
+      "hedge",
+      "independent_q"
+    ],
+    "benchmark_population": {
+      "grid": 6,
+      "parallel_links": 6,
+      "pigou": 10
+    },
+    "benchmarks": [
+      "pigou",
+      "parallel_links",
+      "grid"
+    ],
+    "exact_profile_threshold": 200000,
+    "horizon": 500,
+    "invariant_samples": 300,
+    "name": "full",
+    "output": "results/aggregate/full.json",
+    "seeds": [
+      11,
+      29,
+      47,
+      71,
+      101,
+      131,
+      163,
+      197,
+      233,
+      271,
+      313,
+      359,
+      401,
+      449,
+      503,
+      557,
+      613,
+      673,
+      733,
+      797
+    ],
+    "toll_conditions": [
+      false,
+      true
+    ],
+    "trajectory_points": 81
+  },
+  "config_hash": "5e274a266b166662",
+  "metadata": {
+    "best_response_selection_run_count": 180,
+    "config_hash": "5e274a266b166662",
+    "dependencies": {
+      "matplotlib": "3.11.1",
+      "networkx": "3.6.1",
+      "numpy": "2.5.1",
+      "pyyaml": "6.0.3"
+    },
+    "generated_at_utc": "2026-08-01T20:16:00.128948+00:00",
+    "git_commit": null,
+    "platform": "macOS-26.5-arm64-arm-64bit-Mach-O",
+    "primary_learning_run_count": 480,
+    "python": "3.14.4",
+    "run_count": 480,
+    "runtime_profile_count": 11,
+    "seed_count": 20,
+    "suite_runtime_seconds": 199.34059308300493
+  }
+}

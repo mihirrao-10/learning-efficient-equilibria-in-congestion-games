@@ -1,0 +1,101 @@
+{
+  "algorithm": "best_response",
+  "algorithm_seed": 3830207679,
+  "algorithm_state": {
+    "moves": 0,
+    "potential_verified": true,
+    "schedule": "seeded_random"
+  },
+  "benchmark": "pigou",
+  "final": {
+    "action_frequencies": {
+      "congestion": 0.5,
+      "constant": 0.5
+    },
+    "action_names": [
+      "congestion",
+      "constant",
+      "congestion",
+      "constant",
+      "constant",
+      "constant",
+      "congestion",
+      "constant",
+      "congestion",
+      "congestion"
+    ],
+    "average_external_regret": 0.0,
+    "cce_gap": 0.0,
+    "edge_loads": {
+      "congestion": 5,
+      "constant": 5
+    },
+    "exploitability": 0.0,
+    "generalized_cost": 9.5,
+    "profile": [
+      1,
+      0,
+      1,
+      0,
+      0,
+      0,
+      1,
+      0,
+      1,
+      1
+    ],
+    "social_latency": 7.5,
+    "toll_revenue": 1.9999999999999996
+  },
+  "final_profile_is_pure_nash": true,
+  "information_assumption": "Full game model and exact unilateral counterfactual generalized costs; one agent updates at a time.",
+  "initial_profile": [
+    1,
+    0,
+    1,
+    0,
+    0,
+    0,
+    1,
+    0,
+    1,
+    1
+  ],
+  "rounds_completed": 0,
+  "runtime_seconds": 0.0015367500018328428,
+  "seed": 11,
+  "termination_reason": "pure_nash_initial",
+  "tolled": true,
+  "trajectory": {
+    "average_external_regret": [
+      0.0
+    ],
+    "cce_gap": [
+      0.0
+    ],
+    "evaluation_rounds": [
+      0
+    ],
+    "exploitability": [
+      0.0
+    ],
+    "generalized_cost": [
+      9.5
+    ],
+    "potential": [
+      7.5
+    ],
+    "running_average_social_latency": [
+      7.5
+    ],
+    "social_latency": [
+      7.5
+    ],
+    "steps": [
+      0
+    ],
+    "toll_revenue": [
+      1.9999999999999996
+    ]
+  }
+}

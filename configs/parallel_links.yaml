@@ -1,0 +1,7 @@
+benchmark: parallel_links
+description: Three heterogeneous affine resources selected to expose welfare-distinct pure equilibria.
+population: 6
+links:
+  - {id: link-a, intercept: 0.0, slope: 0.5}
+  - {id: link-b, intercept: 1.0, slope: 0.15}
+  - {id: link-c, intercept: 1.35, slope: 0.05}

@@ -1,0 +1,9 @@
+benchmark: braess
+description: Normalized four-node Braess network, with the central v-to-w edge optional.
+population: 8
+edges:
+  s-v: {latency: x}
+  v-t: {latency: 1}
+  s-w: {latency: 1}
+  w-t: {latency: x}
+  v-w: {latency: 0, optional: central}

@@ -1,0 +1,6 @@
+benchmark: grid
+description: A 3-by-4 directed grid with two OD classes and four free-flow-shortest actions per class.
+rows: 3
+columns: 4
+paths_per_agent: 4
+agents_by_class: [3, 3]

@@ -1,0 +1,8 @@
+benchmark: random_affine
+description: Seeded connected directed robustness instances with monotone nonnegative affine costs.
+seeds: [1701, 1709, 1721, 1723, 1733]
+nodes: 10
+edge_probability: 0.24
+agents: 6
+od_classes: 2
+paths_per_agent: 4

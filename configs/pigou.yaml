@@ -1,0 +1,7 @@
+benchmark: pigou
+description: Two parallel routes with latency 1 and normalized latency x = k/N.
+population: 10
+edges:
+  constant: {source: s, target: t, latency: {kind: constant, value: 1.0}}
+  congestion: {source: s, target: t, latency: {kind: affine, intercept: 0.0, slope: 1.0, normalized: true}}
+actions: [[constant], [congestion]]

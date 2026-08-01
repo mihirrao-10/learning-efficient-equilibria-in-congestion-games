@@ -1,0 +1,101 @@
+{
+  "algorithm": "best_response",
+  "algorithm_seed": 1826382257,
+  "algorithm_state": {
+    "moves": 1,
+    "potential_verified": true,
+    "schedule": "seeded_random"
+  },
+  "benchmark": "parallel_links",
+  "final": {
+    "action_frequencies": {
+      "link-a": 0.3333333333333333,
+      "link-b": 0.3333333333333333,
+      "link-c": 0.3333333333333333
+    },
+    "action_names": [
+      "link-a",
+      "link-b",
+      "link-b",
+      "link-c",
+      "link-a",
+      "link-c"
+    ],
+    "average_external_regret": 2.220446049250313e-16,
+    "cce_gap": 2.220446049250313e-16,
+    "edge_loads": {
+      "link-a": 2,
+      "link-b": 2,
+      "link-c": 2
+    },
+    "exploitability": 0.0,
+    "generalized_cost": 7.5,
+    "profile": [
+      0,
+      1,
+      1,
+      2,
+      0,
+      2
+    ],
+    "social_latency": 7.5,
+    "toll_revenue": 0.0
+  },
+  "final_profile_is_pure_nash": true,
+  "information_assumption": "Full game model and exact unilateral counterfactual generalized costs; one agent updates at a time.",
+  "initial_profile": [
+    0,
+    0,
+    1,
+    2,
+    0,
+    2
+  ],
+  "rounds_completed": 1,
+  "runtime_seconds": 0.001211499999044463,
+  "seed": 11,
+  "termination_reason": "pure_nash",
+  "tolled": false,
+  "trajectory": {
+    "average_external_regret": [
+      0.0,
+      2.220446049250313e-16
+    ],
+    "cce_gap": [
+      0.0,
+      2.220446049250313e-16
+    ],
+    "evaluation_rounds": [
+      0,
+      1
+    ],
+    "exploitability": [
+      0.19999999999999996,
+      0.0
+    ],
+    "generalized_cost": [
+      8.55,
+      7.5
+    ],
+    "potential": [
+      7.0,
+      6.800000000000001
+    ],
+    "running_average_social_latency": [
+      8.55,
+      7.5
+    ],
+    "social_latency": [
+      8.55,
+      7.5
+    ],
+    "steps": [
+      0,
+      1
+    ],
+    "toll_revenue": [
+      0.0,
+      0.0
+    ]
+  }
+}

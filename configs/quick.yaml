@@ -1,0 +1,28 @@
+name: quick
+seeds: [11, 29, 47]
+horizon: 180
+algorithms: [best_response, fictitious_play, hedge, independent_q]
+benchmarks: [pigou, parallel_links, grid]
+toll_conditions: [false, true]
+benchmark_population:
+  pigou: 10
+  parallel_links: 6
+  grid: 6
+algorithm_parameters:
+  best_response:
+    schedule: seeded_random
+    tie_breaking: seeded
+  fictitious_play:
+    tie_breaking: seeded
+  hedge:
+    learning_rate: 0.55
+    learning_rate_schedule: decaying
+  independent_q:
+    learning_rate: 0.28
+    learning_rate_schedule: decaying
+    exploration: 0.25
+    exploration_schedule: decaying
+exact_profile_threshold: 100000
+trajectory_points: 61
+invariant_samples: 80
+output: results/aggregate/quick.json
