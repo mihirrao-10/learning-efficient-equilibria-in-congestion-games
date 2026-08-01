@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from efficient_equilibria.visualization import site_data
 from efficient_equilibria.visualization.site_data import build_site_data
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +28,16 @@ def _read_json(path: Path) -> dict[str, Any]:
     value = json.loads(path.read_text(encoding="utf-8"))
     assert isinstance(value, dict)
     return value
+
+
+def test_project_root_falls_back_to_repository_working_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A normally installed wheel can still build data while invoked in the repository."""
+
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setattr(site_data, "__file__", str(tmp_path / "installed" / "site_data.py"))
+    assert site_data._module_root() == ROOT
 
 
 def test_static_site_has_required_backend_free_sources() -> None:

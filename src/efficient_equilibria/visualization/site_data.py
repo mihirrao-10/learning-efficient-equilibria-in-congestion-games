@@ -81,11 +81,14 @@ def build_site_data(
 
 
 def _module_root() -> Path:
-    for candidate in Path(__file__).resolve().parents:
-        if (candidate / "pyproject.toml").is_file() and (
-            candidate / "src" / "efficient_equilibria"
-        ).is_dir():
-            return candidate
+    search_roots = (Path.cwd().resolve(), Path(__file__).resolve())
+    for search_root in search_roots:
+        candidates = (search_root, *search_root.parents)
+        for candidate in candidates:
+            if (candidate / "pyproject.toml").is_file() and (
+                candidate / "src" / "efficient_equilibria"
+            ).is_dir():
+                return candidate
     raise RuntimeError("could not locate the efficient-equilibria project root")
 
 
