@@ -148,7 +148,7 @@ def empirical_cce_gap_trajectory(
     average_regrets = average_external_regret_trajectory(game, trajectory)
     if average_regrets.shape[0] == 0:
         return np.empty(0, dtype=np.float64)
-    return np.max(average_regrets, axis=1)
+    return np.asarray(np.max(average_regrets, axis=1), dtype=np.float64)
 
 
 def maximum_external_regret_trajectory(
@@ -159,7 +159,7 @@ def maximum_external_regret_trajectory(
     regrets = external_regret_trajectory(game, trajectory)
     if regrets.shape[0] == 0:
         return np.empty(0, dtype=np.float64)
-    return np.max(regrets, axis=1)
+    return np.asarray(np.max(regrets, axis=1), dtype=np.float64)
 
 
 def mean_external_regret_trajectory(
@@ -170,7 +170,7 @@ def mean_external_regret_trajectory(
     regrets = external_regret_trajectory(game, trajectory)
     if regrets.shape[0] == 0:
         return np.empty(0, dtype=np.float64)
-    return np.mean(regrets, axis=1)
+    return np.asarray(np.mean(regrets, axis=1), dtype=np.float64)
 
 
 def _validate_trajectory(
