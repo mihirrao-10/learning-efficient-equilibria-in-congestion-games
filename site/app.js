@@ -408,6 +408,8 @@ function renderNetwork(animateAgents) {
   const nodes = projectedNodes(network);
   const loadByEdge = Object.fromEntries(replay.edge_order.map((edge, index) => [edge, Number(loads[index] || 0)]));
   const maximumLoad = Math.max(1, Number(network.population));
+  const compactNetworkLabels = window.matchMedia("(max-width: 520px)").matches;
+  const compactEdgeSummary = compactNetworkLabels && network.edges.length > 8;
 
   const title = svgElement("title", { id: "network-view-title" });
   title.textContent = `${NETWORKS[replay.benchmark].shortLabel} checked route profile at round ${step}`;
@@ -433,11 +435,13 @@ function renderNetwork(animateAgents) {
   }));
 
   const paths = new Map();
+  const compactEdgeLabels = [];
+  const labelLimit = compactEdgeSummary ? 2 : 6;
   const labelCandidates = network.edges.length <= 8
     ? new Set(network.edges.map((edge) => edge.id))
     : new Set([...network.edges]
       .sort((left, right) => loadByEdge[right.id] - loadByEdge[left.id])
-      .slice(0, 6)
+      .slice(0, labelLimit)
       .map((edge) => edge.id));
 
   for (const edge of network.edges) {
@@ -470,12 +474,17 @@ function renderNetwork(animateAgents) {
 
     if (labelCandidates.has(edge.id)) {
       const middle = ribbon.getPointAtLength(ribbon.getTotalLength() * 0.5);
-      svg.append(svgText(`c=${edge.latency_label} · load ${formatNumber(load)}`, {
-        x: middle.x,
-        y: middle.y - 12,
-        class: "network-edge-label",
-      }));
-      if (edge.toll_label) {
+      const edgeLabel = `c=${edge.latency_label} · load ${formatNumber(load)}`;
+      if (compactEdgeSummary) {
+        compactEdgeLabels.push(edgeLabel);
+      } else {
+        svg.append(svgText(edgeLabel, {
+          x: middle.x,
+          y: middle.y - 12,
+          class: "network-edge-label",
+        }));
+      }
+      if (edge.toll_label && !compactNetworkLabels) {
         svg.append(svgText("marginal toll active", {
           x: middle.x,
           y: middle.y + 7,
@@ -483,6 +492,25 @@ function renderNetwork(animateAgents) {
         }));
       }
     }
+  }
+
+  if (compactNetworkLabels && network.edges.some((edge) => edge.toll_label)) {
+    svg.append(svgText("Dashed ribbons: marginal toll active", {
+      x: 360,
+      y: 22,
+      class: "network-toll-label network-toll-summary",
+    }));
+  }
+
+  if (compactEdgeLabels.length) {
+    const firstLabelY = network.edges.some((edge) => edge.toll_label) ? 54 : 30;
+    compactEdgeLabels.forEach((edgeLabel, index) => {
+      svg.append(svgText(edgeLabel, {
+        x: 360,
+        y: firstLabelY + index * 30,
+        class: "network-edge-label network-edge-summary",
+      }));
+    });
   }
 
   for (const node of network.nodes) {
