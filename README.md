@@ -228,11 +228,12 @@ The CLI can also print an exact benchmark analysis:
 
 ## Static website
 
-`site/` contains only HTML, CSS, JavaScript, images, and precomputed JSON. It
-needs no Python process, backend, database, API key, or external data service.
-Plotly `2.35.2` is version-pinned for the trajectory explorer; generated SVG
-fallbacks remain available if it cannot load. GitHub Actions deploys the existing
-`site/` artifact rather than rerunning the full suite on each push.
+`site/` contains only HTML, CSS, JavaScript, one social-preview image, and
+precomputed JSON. It needs no Python process, backend, database, API key, charting
+library, or external data service. Lightweight inline SVGs replay generated
+representative action profiles and draw the latency charts, with textual static
+fallbacks if JavaScript or data loading is unavailable. GitHub Actions deploys
+the existing `site/` artifact rather than rerunning the full suite on each push.
 
 ## Limitations
 

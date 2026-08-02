@@ -31,7 +31,10 @@ from efficient_equilibria.config import SuiteConfig, load_suite_config
 from efficient_equilibria.exact import analyze_exact, analyze_symmetric_loads
 from efficient_equilibria.experiments.aggregate import downsample_indices, group_and_aggregate
 from efficient_equilibria.experiments.suites import (
+    REPLAY_BENCHMARKS,
+    REPLAY_DEFAULT_POPULATIONS,
     make_learning_game,
+    make_replay_game,
     network_payload,
     paired_initial_profile,
     stable_child_seed,
@@ -311,6 +314,116 @@ def _compact_run(run: dict[str, Any], maximum_points: int) -> dict[str, Any]:
     return compact
 
 
+def _compact_replay(
+    game: NetworkCongestionGame,
+    benchmark: str,
+    tolled: bool,
+    user_seed: int,
+    result: RunResult,
+    horizon: int,
+    maximum_points: int,
+) -> dict[str, Any]:
+    """Serialize one fixed-checkpoint replay from actual recorded trajectory states."""
+
+    steps = downsample_indices(horizon + 1, maximum_points)
+    if not result.trajectory or result.trajectory[0].step != 0:
+        raise ValueError("a representative replay requires a step-zero trajectory point")
+    observed = iter(result.trajectory)
+    current = next(observed)
+    upcoming = next(observed, None)
+    points = []
+    observed_at_checkpoint: list[bool] = []
+    for step in steps:
+        while upcoming is not None and upcoming.step <= step:
+            current = upcoming
+            upcoming = next(observed, None)
+        points.append(current)
+        observed_at_checkpoint.append(current.step == step)
+
+    return {
+        "benchmark": benchmark,
+        "algorithm": result.algorithm,
+        "tolled": tolled,
+        "seed": user_seed,
+        "algorithm_seed": result.seed,
+        "rounds_completed": result.rounds_completed,
+        "termination_reason": result.termination_reason,
+        "final_profile_is_pure_nash": result.reached_pure_nash,
+        "information_assumption": result.information_assumption,
+        "trajectory": {
+            "steps": steps,
+            "profiles": [list(point.profile) for point in points],
+            "edge_loads": [list(point.edge_loads) for point in points],
+            "social_latency": [point.social_latency for point in points],
+            "exploitability": [point.exploitability for point in points],
+            "average_external_regret": [
+                point.max_average_external_regret for point in points
+            ],
+            "updated_agents": [
+                point.updated_agent if observed_here else None
+                for point, observed_here in zip(points, observed_at_checkpoint, strict=True)
+            ],
+            "action_changed": [
+                point.action_changed if observed_here else False
+                for point, observed_here in zip(points, observed_at_checkpoint, strict=True)
+            ],
+        },
+        "edge_order": [edge.edge_id for edge in game.edges],
+    }
+
+
+def _representative_replays(
+    config: SuiteConfig,
+    cached: dict[
+        tuple[str, str, bool], tuple[NetworkCongestionGame, RunResult]
+    ] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, object]]]:
+    """Build one actual, paired-seed replay for every public control combination."""
+
+    representative_seed = config.seeds[0]
+    cached_results = cached or {}
+    replays: list[dict[str, Any]] = []
+    networks: dict[str, dict[str, object]] = {}
+    for benchmark in REPLAY_BENCHMARKS:
+        population = config.benchmark_population.get(
+            benchmark, REPLAY_DEFAULT_POPULATIONS[benchmark]
+        )
+        experiment_benchmark = "braess-central" if benchmark == "braess" else benchmark
+        base_game = make_replay_game(benchmark, population, tolled=False)
+        initial = paired_initial_profile(base_game, experiment_benchmark, representative_seed)
+        for tolled in config.toll_conditions:
+            game = make_replay_game(benchmark, population, tolled=tolled)
+            network_key = f"{benchmark}:{str(tolled).lower()}"
+            networks[network_key] = network_payload(game, benchmark)
+            for algorithm in config.algorithms:
+                key = (benchmark, algorithm, tolled)
+                cached_item = cached_results.get(key)
+                if cached_item is None:
+                    controls = _algorithm_config(
+                        config,
+                        experiment_benchmark,
+                        algorithm,
+                        tolled,
+                        representative_seed,
+                        initial,
+                    )
+                    result = RUNNERS[algorithm](game, controls, initial_profile=initial)
+                else:
+                    game, result = cached_item
+                replays.append(
+                    _compact_replay(
+                        game,
+                        benchmark,
+                        tolled,
+                        representative_seed,
+                        result,
+                        config.horizon,
+                        config.trajectory_points,
+                    )
+                )
+    return replays, networks
+
+
 def _run_level_summary(run: dict[str, Any]) -> dict[str, Any]:
     """Keep per-run outcomes without duplicating public trajectory arrays."""
 
@@ -429,6 +542,9 @@ def run_suite(config_path: str | Path, *, project_root: str | Path | None = None
     pigou_scaling = _pigou_scaling()
 
     full_runs: list[dict[str, Any]] = []
+    representative_results: dict[
+        tuple[str, str, bool], tuple[NetworkCongestionGame, RunResult]
+    ] = {}
     selected_written: set[tuple[str, str, bool]] = set()
     selected_names: set[str] = set()
     for benchmark in config.benchmarks:
@@ -444,6 +560,8 @@ def run_suite(config_path: str | Path, *, project_root: str | Path | None = None
                     )
                     start = time.perf_counter()
                     result = RUNNERS[algorithm](game, controls, initial_profile=initial)
+                    if user_seed == config.seeds[0]:
+                        representative_results[(benchmark, algorithm, tolled)] = (game, result)
                     elapsed = time.perf_counter() - start
                     serialized = _serialize_run(game, benchmark, tolled, user_seed, result)
                     serialized["runtime_seconds"] = elapsed
@@ -493,6 +611,7 @@ def run_suite(config_path: str | Path, *, project_root: str | Path | None = None
         _run_level_summary(run) for run in full_runs if run["algorithm"] == "best_response"
     ]
     best_response_selection.extend(_braess_best_response_selection(config))
+    replays, replay_networks = _representative_replays(config, representative_results)
     runtime_scaling = _runtime_scaling(config)
     metadata = environment_metadata(asdict(config), root)
     metadata.update(
@@ -502,6 +621,7 @@ def run_suite(config_path: str | Path, *, project_root: str | Path | None = None
             "run_count": len(full_runs),
             "primary_learning_run_count": len(full_runs),
             "best_response_selection_run_count": len(best_response_selection),
+            "representative_replay_count": len(replays),
             "runtime_profile_count": len(runtime_scaling),
         }
     )
@@ -522,6 +642,8 @@ def run_suite(config_path: str | Path, *, project_root: str | Path | None = None
         "pigou_scaling": pigou_scaling,
         "braess": braess,
         "best_response_selection": best_response_selection,
+        "replays": replays,
+        "replay_networks": replay_networks,
         "conditions": aggregates,
         "runs": [_run_level_summary(run) for run in full_runs],
         "runtime_scaling": runtime_scaling,

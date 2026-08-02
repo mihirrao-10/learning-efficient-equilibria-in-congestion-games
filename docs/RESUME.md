@@ -13,7 +13,7 @@ A reproducible algorithmic-game-theory study of equilibrium selection, no-regret
 
 ## Technology
 
-Python 3.11+ · NumPy · NetworkX · Matplotlib · PyYAML · pytest · Ruff · mypy · vanilla JavaScript · Plotly · GitHub Actions · GitHub Pages
+Python 3.11+ · NumPy · NetworkX · Matplotlib · PyYAML · pytest · Ruff · mypy · vanilla JavaScript · custom SVG · GitHub Actions · GitHub Pages
 
 ## Homepage-card description
 
@@ -23,7 +23,7 @@ A computational study of how best response, fictitious play, no-regret learning,
 
 - Best response ended at pure Nash in 180 of 180 configured selection runs (`best_response_selection[*].final_profile_is_pure_nash`).
 - The exact N=200 Pigou worst-equilibrium ratio was 1.3333 untolled and 1 tolled (`pigou_scaling`).
-- The `full` experiment suite runtime was 199.341 seconds (`metadata.suite_runtime_seconds`).
+- The `full` experiment suite runtime was 185.027 seconds (`metadata.suite_runtime_seconds`).
 
 ## Likely technical interview questions
 

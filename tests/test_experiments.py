@@ -27,7 +27,11 @@ from efficient_equilibria.experiments.runner import (
     _serialize_run,
     run_suite,
 )
-from efficient_equilibria.experiments.suites import make_learning_game, paired_initial_profile
+from efficient_equilibria.experiments.suites import (
+    REPLAY_BENCHMARKS,
+    make_learning_game,
+    paired_initial_profile,
+)
 from efficient_equilibria.results import read_json, stable_hash, to_jsonable
 
 
@@ -189,6 +193,68 @@ def test_tiny_suite_writes_public_and_selected_run_schemas(tmp_path: Path) -> No
         "braess-central-tolled",
     }
     assert payload["runtime_scaling"]
+    expected_replay_count = (
+        len(REPLAY_BENCHMARKS)
+        * len(tiny_suite_payload()["algorithms"])
+        * len(tiny_suite_payload()["toll_conditions"])
+    )
+    assert payload["metadata"]["representative_replay_count"] == expected_replay_count
+    assert len(payload["replays"]) == expected_replay_count
+    assert set(payload["replay_networks"]) == {
+        f"{benchmark}:false" for benchmark in REPLAY_BENCHMARKS
+    }
+    assert {replay["benchmark"] for replay in payload["replays"]} == set(REPLAY_BENCHMARKS)
+    for replay in payload["replays"]:
+        trajectory = replay["trajectory"]
+        assert replay["seed"] == 7
+        assert trajectory["steps"] == [0, 1, 2, 3]
+        assert set(trajectory) == {
+            "steps",
+            "profiles",
+            "edge_loads",
+            "social_latency",
+            "exploitability",
+            "average_external_regret",
+            "updated_agents",
+            "action_changed",
+        }
+        assert all(len(values) == 4 for values in trajectory.values())
+        network = payload["replay_networks"][
+            f"{replay['benchmark']}:{str(replay['tolled']).lower()}"
+        ]
+        assert replay["edge_order"] == [edge["id"] for edge in network["edges"]]
+        assert all(len(profile) == network["population"] for profile in trajectory["profiles"])
+        assert all(len(loads) == len(network["edges"]) for loads in trajectory["edge_loads"])
+        assert len(network["agents"]) == network["population"]
+        assert all(agent["actions"] for agent in network["agents"])
+        carried = [
+            index
+            for index, step in enumerate(trajectory["steps"])
+            if step > replay["rounds_completed"]
+        ]
+        if carried:
+            first = carried[0]
+            assert all(
+                trajectory["profiles"][index] == trajectory["profiles"][first]
+                for index in carried
+            )
+            assert all(trajectory["updated_agents"][index] is None for index in carried)
+            assert all(trajectory["action_changed"][index] is False for index in carried)
+
+    primary_replays = {
+        replay["algorithm"]: replay
+        for replay in payload["replays"]
+        if replay["benchmark"] == "pigou" and replay["tolled"] is False
+    }
+    primary_conditions = {
+        condition["algorithm"]: condition
+        for condition in payload["conditions"]
+        if condition["benchmark"] == "pigou" and condition["tolled"] is False
+    }
+    for algorithm, replay in primary_replays.items():
+        assert replay["trajectory"]["social_latency"] == pytest.approx(
+            primary_conditions[algorithm]["individual"]["7"]["social_latency"]
+        )
 
     public_output = tmp_path / "results" / "aggregate" / "tiny.json"
     metadata_output = tmp_path / "results" / "metadata" / "quick.json"

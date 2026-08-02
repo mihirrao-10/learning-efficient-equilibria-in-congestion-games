@@ -36,14 +36,14 @@ def generated_figures(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, l
     return root, outputs
 
 
-def test_build_generates_every_svg_and_png_and_site_copy(
+def test_build_generates_every_svg_and_png_and_social_preview_copy(
     generated_figures: tuple[Path, list[Path]],
 ) -> None:
     root, outputs = generated_figures
     output_dir = root / "results" / "figures"
     site_assets = root / "site" / "assets"
 
-    assert len(outputs) == 2 * len(FIGURE_NAMES) + len(FIGURE_NAMES) + 2
+    assert len(outputs) == 2 * len(FIGURE_NAMES) + 1
     assert len(outputs) == len(set(outputs))
     assert {path.suffix for path in output_dir.iterdir()} == {".svg", ".png"}
     for name in FIGURE_NAMES:
@@ -51,10 +51,8 @@ def test_build_generates_every_svg_and_png_and_site_copy(
         png = output_dir / f"{name}.png"
         assert svg.stat().st_size > 5_000
         assert png.stat().st_size > 10_000
-        assert (site_assets / svg.name).read_bytes() == svg.read_bytes()
-    assert (site_assets / "hero-network.png").read_bytes() == (
-        output_dir / "hero-network.png"
-    ).read_bytes()
+        assert not (site_assets / svg.name).exists()
+    assert not (site_assets / "hero-network.png").exists()
     assert (site_assets / "og.png").read_bytes() == (output_dir / "og.png").read_bytes()
     assert not (site_assets / "pigou-poa.png").exists()
 

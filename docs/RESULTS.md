@@ -8,15 +8,15 @@
 | Field | Recorded value |
 |---|---:|
 | Suite | `full` |
-| Generated at | `2026-08-01T20:16:00.128948+00:00` |
+| Generated at | `2026-08-02T00:22:39.294649+00:00` |
 | Paired seeds | 20 |
 | Learning horizon | 500 rounds |
 | Run-level summaries | 480 |
-| Suite runtime | 199.341 s |
+| Suite runtime | 185.027 s |
 | Python | `3.14.4` |
-| Git commit recorded at run time | `not available` |
+| Git commit recorded at run time | `50d1c87a9e4ac01df3acd7ac0a494913c6e7830e` |
 
-Aggregate trajectories use the configured 20 paired seeds and pointwise normal-approximation 95% confidence intervals (mean ± 1.96 standard errors). Terminal `social_latency_sd` is a sample standard deviation, not a confidence interval. Individual deterministic seed trajectories are retained in the generated explorer.
+Aggregate trajectories use the configured 20 paired seeds and pointwise normal-approximation 95% confidence intervals (mean ± 1.96 standard errors). Terminal `social_latency_sd` is a sample standard deviation, not a confidence interval. The generated explorer separately retains a compact, fixed-checkpoint replay of the first configured seed for each public control cell.
 The paired exogenous initialization is displayed at step zero but excluded from the configured learner rounds, regret, empirical CCE, and post-initialization running averages.
 
 ## Mathematical invariant validation
@@ -91,21 +91,21 @@ With 8 atomic agents, the central-edge network has a worst pure equilibrium late
 
 ## Runtime scaling
 
-The complete `full` suite took 199.341 seconds. The microprofiles below are secondary measurements and should not be extrapolated as complexity fits.
+The complete `full` suite took 185.027 seconds. The microprofiles below are secondary measurements and should not be extrapolated as complexity fits.
 
 | Axis | Value | Agents | Actions/agent | Edges | Horizon | Seconds |
 |---|---:|---:|---:|---:|---:|---:|
-| agents | 5 | 5 | 2 | 2 | 60 | 0.01938 |
-| agents | 10 | 10 | 2 | 2 | 60 | 0.05983 |
-| agents | 20 | 20 | 2 | 2 | 60 | 0.24116 |
-| agents | 40 | 40 | 2 | 2 | 60 | 1.34871 |
-| paths | 2 | 6 | 2 | 2 | 60 | 0.02542 |
-| paths | 3 | 6 | 3 | 3 | 60 | 0.0321 |
-| paths | 4 | 6 | 4 | 34 | 60 | 0.05682 |
-| network_edges | 17 | 6 | 3 | — | 60 | 0.03445 |
-| network_edges | 33 | 6 | 3 | — | 60 | 0.03572 |
-| network_edges | 48 | 6 | 3 | — | 60 | 0.03707 |
-| network_edges | 74 | 6 | 3 | — | 60 | 0.03964 |
+| agents | 5 | 5 | 2 | 2 | 60 | 0.01968 |
+| agents | 10 | 10 | 2 | 2 | 60 | 0.059 |
+| agents | 20 | 20 | 2 | 2 | 60 | 0.23879 |
+| agents | 40 | 40 | 2 | 2 | 60 | 1.31192 |
+| paths | 2 | 6 | 2 | 2 | 60 | 0.02631 |
+| paths | 3 | 6 | 3 | 3 | 60 | 0.03211 |
+| paths | 4 | 6 | 4 | 34 | 60 | 0.05763 |
+| network_edges | 17 | 6 | 3 | — | 60 | 0.03431 |
+| network_edges | 33 | 6 | 3 | — | 60 | 0.03494 |
+| network_edges | 48 | 6 | 3 | — | 60 | 0.03733 |
+| network_edges | 74 | 6 | 3 | — | 60 | 0.0393 |
 
 ## Interpretation limits
 

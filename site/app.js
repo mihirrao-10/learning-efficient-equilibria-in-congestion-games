@@ -1,232 +1,616 @@
 "use strict";
 
-const LABELS = {
-  best_response: "Asynchronous best response",
+const SVG_NS = "http://www.w3.org/2000/svg";
+const NETWORK_LABELS = {
+  "braess-central": "Braess",
+  braess: "Braess",
+  pigou: "Pigou",
+  parallel_links: "Parallel links",
+  grid: "Grid",
+};
+const ALGORITHM_LABELS = {
+  best_response: "Best response",
   fictitious_play: "Fictitious play",
-  hedge: "Hedge / multiplicative weights",
+  hedge: "Hedge",
   independent_q: "Independent Q-learning",
-  pigou: "Pigou network",
-  parallel_links: "Parallel-link load balancing",
-  grid: "Two-class grid",
-  social_latency: "True social latency",
-  running_average_social_latency: "Running-average true latency",
-  exploitability: "Current-profile exploitability",
-  potential: "Perceived-game potential",
-  average_external_regret: "Maximum average external regret",
-  cce_gap: "Empirical CCE deviation gap",
-  toll_revenue: "Toll revenue",
-  generalized_cost: "Total generalized private cost",
 };
 
-const state = { explorer: null, exact: null, findings: null };
+const state = {
+  explorer: null,
+  findings: null,
+  replay: null,
+  frame: 0,
+  timer: null,
+  reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+};
+
 const controls = {};
-const STATIC_FALLBACKS = {
-  social_latency: "assets/social-latency-trajectories.svg",
-  running_average_social_latency: "assets/running-average-latency.svg",
-  exploitability: "assets/exploitability.svg",
-  potential: "assets/potential-descent.svg",
-  average_external_regret: "assets/external-regret.svg",
-  cce_gap: "assets/empirical-cce-gap.svg",
-  toll_revenue: "assets/tolling-efficiency.svg",
-  generalized_cost: "assets/learning-comparison.svg",
-};
 
-async function loadData() {
-  const [explorer, exact, findings] = await Promise.all([
-    fetch("data/explorer.json").then(checkResponse),
-    fetch("data/exact.json").then(checkResponse),
-    fetch("data/findings.json").then(checkResponse),
-  ]);
-  state.explorer = explorer;
-  state.exact = exact;
-  state.findings = findings;
-  initializeControls();
-  renderAll();
+function byId(id) {
+  return document.getElementById(id);
 }
 
-function checkResponse(response) {
-  if (!response.ok) throw new Error(`Generated data request failed (${response.status}).`);
+function svgElement(name, attributes = {}) {
+  const element = document.createElementNS(SVG_NS, name);
+  for (const [key, value] of Object.entries(attributes)) {
+    if (value !== null && value !== undefined) element.setAttribute(key, String(value));
+  }
+  return element;
+}
+
+function svgText(text, attributes = {}) {
+  const element = svgElement("text", attributes);
+  element.textContent = text;
+  return element;
+}
+
+function formatNumber(value, digits = 3) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "—";
+  return new Intl.NumberFormat("en-US", {
+    maximumFractionDigits: digits,
+    minimumFractionDigits: 0,
+  }).format(Math.abs(number) < 1e-10 ? 0 : number);
+}
+
+function ratioLabel(value) {
+  const number = Number(value);
+  if (Math.abs(number - 4 / 3) < 1e-7) return "4/3";
+  return formatNumber(number, 2);
+}
+
+async function fetchJson(path) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(`${path} returned ${response.status}`);
   return response.json();
 }
 
-function byId(id) { return document.getElementById(id); }
-
-function initializeControls() {
-  controls.benchmark = byId("benchmark-control");
+function bindControls() {
+  controls.network = byId("network-control");
   controls.algorithm = byId("algorithm-control");
   controls.toll = byId("toll-control");
-  controls.metric = byId("metric-control");
-  controls.seed = byId("seed-control");
-  fillSelect(controls.benchmark, state.explorer.benchmarks, LABELS);
-  fillSelect(controls.algorithm, state.explorer.algorithms, LABELS);
-  fillSelect(controls.metric, state.explorer.metrics, LABELS);
-  controls.metric.value = "social_latency";
-  for (const control of Object.values(controls)) control.addEventListener("change", renderExplorer);
-  controls.benchmark.addEventListener("change", renderSeedOptions);
-  controls.algorithm.addEventListener("change", renderSeedOptions);
-  controls.toll.addEventListener("change", renderSeedOptions);
-  renderSeedOptions();
+  controls.play = byId("play-control");
+  controls.reset = byId("reset-control");
+  controls.round = byId("round-control");
+  controls.roundValue = byId("round-value");
+
+  for (const select of [controls.network, controls.algorithm, controls.toll]) {
+    select.addEventListener("change", selectReplay);
+  }
+  controls.play.addEventListener("click", togglePlayback);
+  controls.reset.addEventListener("click", resetReplay);
+  controls.round.addEventListener("input", () => {
+    pauseReplay();
+    state.frame = Number(controls.round.value);
+    renderReplay();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) pauseReplay();
+  });
 }
 
 function fillSelect(select, values, labels) {
   select.replaceChildren(...values.map((value) => {
     const option = document.createElement("option");
-    option.value = value;
+    option.value = String(value);
     option.textContent = labels[value] || value;
     return option;
   }));
 }
 
-function selectedCondition() {
-  return state.explorer.conditions.find((condition) =>
-    condition.benchmark === controls.benchmark.value &&
-    condition.algorithm === controls.algorithm.value &&
-    String(condition.tolled) === controls.toll.value);
-}
-
-function renderSeedOptions() {
-  const condition = selectedCondition();
-  const previous = controls.seed.value;
-  const options = [{ value: "aggregate", label: "Aggregate · 95% CI" }];
-  if (condition) {
-    for (const seed of condition.seeds) options.push({ value: String(seed), label: `Individual seed · ${seed}` });
+function initializeExplorer(explorer) {
+  if (explorer.schema_version !== 2 || !Array.isArray(explorer.replays) || !explorer.replays.length) {
+    throw new Error("unsupported replay payload");
   }
-  controls.seed.replaceChildren(...options.map(({ value, label }) => {
-    const option = document.createElement("option"); option.value = value; option.textContent = label; return option;
-  }));
-  if (options.some((option) => option.value === previous)) controls.seed.value = previous;
-  renderExplorer();
+  state.explorer = explorer;
+  const replayBenchmarks = [...new Set(explorer.replays.map((item) => item.benchmark))];
+  const preferredOrder = ["braess", "pigou", "parallel_links", "grid"];
+  replayBenchmarks.sort((left, right) => preferredOrder.indexOf(left) - preferredOrder.indexOf(right));
+  fillSelect(controls.network, replayBenchmarks, NETWORK_LABELS);
+  fillSelect(controls.algorithm, explorer.algorithms, ALGORITHM_LABELS);
+  controls.toll.replaceChildren(
+    Object.assign(document.createElement("option"), { value: "false", textContent: "Untolled" }),
+    Object.assign(document.createElement("option"), {
+      value: "true",
+      textContent: "Marginal-externality tolls",
+    }),
+  );
+
+  controls.network.value = replayBenchmarks.includes("braess")
+    ? "braess"
+    : replayBenchmarks[0];
+  controls.algorithm.value = explorer.algorithms.includes("best_response")
+    ? "best_response"
+    : explorer.algorithms[0];
+  controls.toll.value = "false";
+  for (const control of [
+    controls.network,
+    controls.algorithm,
+    controls.toll,
+    controls.play,
+    controls.reset,
+    controls.round,
+  ]) control.disabled = false;
+  selectReplay();
+  const status = byId("simulation-status");
+  document.querySelectorAll(".simulation-shell [data-fallback]").forEach((element) => {
+    if (element === status) element.removeAttribute("data-fallback");
+    else element.remove();
+  });
+  status.textContent = "Replay ready. Use Play or the round slider to inspect the generated checkpoints.";
 }
 
-function renderAll() {
-  renderExplorer();
-  renderFindings();
-  renderExactTable();
-  byId("suite-meta").textContent = `${state.explorer.seed_count} paired seeds · ${state.explorer.horizon} rounds · ${state.explorer.uncertainty}`;
-  byId("pigou-generated").textContent = state.findings.case_studies.pigou;
-  byId("braess-generated").textContent = state.findings.case_studies.braess;
-}
-
-function renderExplorer() {
-  if (!state.explorer || !controls.benchmark) return;
-  const condition = selectedCondition();
-  if (!condition) return;
-  const metric = controls.metric.value;
-  const aggregate = controls.seed.value === "aggregate";
-  const series = aggregate ? condition.trajectory[metric] : condition.individual[controls.seed.value][metric];
-  const chartIsInteractive = renderChart(condition.steps, series, metric, aggregate);
-  const values = aggregate ? series.mean : series;
-  const selection = `${LABELS[metric]} for ${LABELS[condition.benchmark]}, ${LABELS[condition.algorithm]}, ${condition.tolled ? "with marginal tolls" : "untolled"}, ${aggregate ? `${condition.seeds.length}-seed mean` : `seed ${controls.seed.value}`}`;
-  const chartSummary = `${selection}. Value starts at ${formatNumber(values[0])} and ends at ${formatNumber(values[values.length - 1])} over rounds ${condition.steps[0]} through ${condition.steps[condition.steps.length - 1]}.`;
-  byId("trajectory-chart").setAttribute("aria-label", chartSummary);
-  byId("chart-data-summary").textContent = chartSummary;
-  byId("terminal-latency").textContent = formatNumber(condition.terminal.social_latency_mean);
-  byId("terminal-exploitability").textContent = formatNumber(condition.terminal.exploitability_mean);
-  const reference = state.exact.references[condition.benchmark]?.[String(condition.tolled)];
-  byId("equilibrium-reference").textContent = reference ? formatRange(reference.best_equilibrium_social_latency, reference.worst_equilibrium_social_latency) : "Profile space above exact threshold";
-  byId("optimum-reference").textContent = reference ? formatNumber(reference.optimal_social_latency) : "Not enumerated exactly";
-  renderRoutes(condition.terminal.action_frequencies_mean);
-  renderNetwork(condition.network, condition.terminal.edge_loads_mean);
-  byId("chart-caption").textContent = chartIsInteractive
-    ? (aggregate ? condition.uncertainty : `One deterministic run with seed ${controls.seed.value}; no uncertainty band.`)
-    : `Plotly is unavailable. The static ${LABELS[metric].toLowerCase()} overview is not specific to every selected control; the numeric outcomes and network still reflect this selection.`;
-}
-
-function renderChart(steps, series, metric, aggregate) {
-  const fallback = byId("chart-fallback");
-  const chart = byId("trajectory-chart");
-  if (!window.Plotly) {
-    chart.style.display = "none";
-    fallback.style.display = "block";
-    fallback.src = STATIC_FALLBACKS[metric] || STATIC_FALLBACKS.social_latency;
-    fallback.alt = `Static ${LABELS[metric].toLowerCase()} overview generated from experiment results; it is not specific to every explorer control.`;
-    return false;
+function selectReplay() {
+  if (!state.explorer) return;
+  pauseReplay();
+  const selected = state.explorer.replays.find((replay) =>
+    replay.benchmark === controls.network.value
+      && replay.algorithm === controls.algorithm.value
+      && String(replay.tolled) === controls.toll.value);
+  if (!selected) {
+    byId("simulation-status").textContent = "That replay is not present in the generated data.";
+    return;
   }
-  fallback.style.display = "none"; chart.style.display = "block";
-  const traces = [];
-  if (aggregate) {
-    traces.push({ x: steps, y: series.upper_95_ci, mode: "lines", line: { width: 0 }, hoverinfo: "skip", showlegend: false });
-    traces.push({ x: steps, y: series.lower_95_ci, mode: "lines", fill: "tonexty", fillcolor: "rgba(15,118,110,0.14)", line: { width: 0 }, hoverinfo: "skip", name: "95% CI" });
-    traces.push({ x: steps, y: series.mean, mode: "lines", name: "Mean", line: { color: "#0f766e", width: 3 } });
-  } else traces.push({ x: steps, y: series, mode: "lines", name: "Seed", line: { color: "#c2415d", width: 3 } });
-  window.Plotly.react(chart, traces, {
-    margin: { t: 20, r: 18, b: 54, l: 70 }, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff",
-    font: { family: "Inter, system-ui, sans-serif", color: "#101820" },
-    xaxis: { title: "Round", gridcolor: "#e5eaf0", zeroline: false },
-    yaxis: { title: LABELS[metric], gridcolor: "#e5eaf0", rangemode: "tozero" },
-    showlegend: aggregate, legend: { orientation: "h", x: 0, y: 1.08 },
-    hovermode: "x unified",
-  }, { responsive: true, displayModeBar: false });
-  return true;
+  state.replay = selected;
+  state.frame = 0;
+  const steps = selected.trajectory.steps;
+  controls.round.min = "0";
+  controls.round.max = String(steps.length - 1);
+  controls.round.step = "1";
+  controls.round.value = "0";
+  renderReplay();
 }
 
-function renderRoutes(frequencies) {
-  const container = byId("route-distribution");
-  const entries = Object.entries(frequencies).sort((left, right) => right[1] - left[1]);
-  container.replaceChildren(...entries.map(([name, value]) => {
-    const row = document.createElement("div"); row.className = "route-row";
-    const label = document.createElement("span"); label.textContent = name;
-    const track = document.createElement("span"); track.className = "route-track";
-    const fill = document.createElement("span"); fill.className = "route-fill"; fill.style.width = `${Math.max(0, Math.min(100, value * 100))}%`; track.append(fill);
-    const number = document.createElement("span"); number.textContent = `${(value * 100).toFixed(0)}%`;
-    row.append(label, track, number); return row;
-  }));
+function resetReplay() {
+  pauseReplay();
+  state.frame = 0;
+  renderReplay();
 }
 
-function renderNetwork(network, loads) {
+function playbackEndFrame() {
+  const trajectory = state.replay.trajectory;
+  if (state.replay.rounds_completed >= state.explorer.horizon) {
+    return trajectory.steps.length - 1;
+  }
+  const terminalFrame = trajectory.steps.findIndex(
+    (step) => step >= state.replay.rounds_completed,
+  );
+  return terminalFrame < 0 ? trajectory.steps.length - 1 : terminalFrame;
+}
+
+function togglePlayback() {
+  if (state.timer !== null) {
+    pauseReplay();
+    return;
+  }
+  if (!state.replay) return;
+  const endFrame = playbackEndFrame();
+  if (state.frame >= endFrame) state.frame = 0;
+  controls.play.textContent = "Pause";
+  controls.play.setAttribute("aria-label", "Pause replay");
+  controls.play.setAttribute("aria-pressed", "true");
+  const delay = state.reducedMotion ? 900 : 480;
+  state.timer = window.setInterval(() => {
+    state.frame += 1;
+    if (state.frame >= endFrame) {
+      state.frame = endFrame;
+      renderReplay();
+      pauseReplay();
+      return;
+    }
+    renderReplay();
+  }, delay);
+  renderReplay();
+}
+
+function pauseReplay() {
+  if (state.timer !== null) window.clearInterval(state.timer);
+  state.timer = null;
+  if (!controls.play) return;
+  controls.play.textContent = "Play";
+  controls.play.setAttribute("aria-label", "Play replay");
+  controls.play.setAttribute("aria-pressed", "false");
+}
+
+function networkFor(replay) {
+  const key = `${replay.benchmark}:${String(replay.tolled)}`;
+  return state.explorer.replay_networks?.[key] || replay.network;
+}
+
+function referenceFor(replay) {
+  const byBenchmark = state.explorer.references?.[replay.benchmark];
+  return byBenchmark?.[String(replay.tolled)] || replay.reference || null;
+}
+
+function renderReplay() {
+  if (!state.replay) return;
+  const trajectory = state.replay.trajectory;
+  state.frame = Math.max(0, Math.min(state.frame, trajectory.steps.length - 1));
+  controls.round.value = String(state.frame);
+  const currentRound = trajectory.steps[state.frame];
+  controls.roundValue.value = String(currentRound);
+  controls.roundValue.textContent = String(currentRound);
+  controls.round.setAttribute("aria-valuetext", `Round ${currentRound} of ${state.explorer.horizon}`);
+  renderNetwork();
+  renderTrajectoryChart();
+  renderMetricsAndSummary();
+}
+
+function edgePath(edge, nodes) {
+  const source = nodes.get(edge.source);
+  const target = nodes.get(edge.target);
+  if (!source || !target) return "";
+  const offset = Number(edge.offset || 0);
+  if (!offset) return `M ${source.x} ${source.y} L ${target.x} ${target.y}`;
+  const dx = target.x - source.x;
+  const dy = target.y - source.y;
+  const length = Math.max(1, Math.hypot(dx, dy));
+  const controlX = (source.x + target.x) / 2 - (dy / length) * offset;
+  const controlY = (source.y + target.y) / 2 + (dx / length) * offset;
+  return `M ${source.x} ${source.y} Q ${controlX} ${controlY} ${target.x} ${target.y}`;
+}
+
+function edgeLabelPoint(edge, nodes) {
+  const source = nodes.get(edge.source);
+  const target = nodes.get(edge.target);
+  if (!source || !target) return { x: 0, y: 0 };
+  const offset = Number(edge.offset || 0);
+  const dx = target.x - source.x;
+  const dy = target.y - source.y;
+  const length = Math.max(1, Math.hypot(dx, dy));
+  return {
+    x: (source.x + target.x) / 2 - (dy / length) * offset * 0.5,
+    y: (source.y + target.y) / 2 + (dx / length) * offset * 0.5,
+  };
+}
+
+function pointOnRoute(edgeIds, edgePaths, fraction) {
+  const segments = edgeIds
+    .map((edgeId) => edgePaths.get(edgeId))
+    .filter(Boolean)
+    .map((path) => ({ path, length: path.getTotalLength() }));
+  const total = segments.reduce((sum, segment) => sum + segment.length, 0);
+  if (!segments.length || total <= 0) return null;
+  let target = total * fraction;
+  for (const segment of segments) {
+    if (target <= segment.length) return segment.path.getPointAtLength(target);
+    target -= segment.length;
+  }
+  return segments.at(-1).path.getPointAtLength(segments.at(-1).length);
+}
+
+function changedAgents(profile, previous, updatedAgent) {
+  if (Number.isInteger(updatedAgent)) return new Set([updatedAgent]);
+  if (!previous) return new Set();
+  return new Set(profile.flatMap((action, index) => action !== previous[index] ? [index] : []));
+}
+
+function renderNetwork() {
+  const replay = state.replay;
+  const network = networkFor(replay);
+  const trajectory = replay.trajectory;
   const svg = byId("network-view");
   svg.replaceChildren();
-  const ns = "http://www.w3.org/2000/svg";
-  const defs = document.createElementNS(ns, "defs");
-  const marker = document.createElementNS(ns, "marker"); marker.setAttribute("id", "arrow"); marker.setAttribute("viewBox", "0 0 10 10"); marker.setAttribute("refX", "9"); marker.setAttribute("refY", "5"); marker.setAttribute("markerWidth", "7"); marker.setAttribute("markerHeight", "7"); marker.setAttribute("orient", "auto-start-reverse");
-  const arrow = document.createElementNS(ns, "path"); arrow.setAttribute("d", "M 0 0 L 10 5 L 0 10 z"); arrow.setAttribute("fill", "#64748b"); marker.append(arrow); defs.append(marker); svg.append(defs);
-  const maxLoad = Math.max(1, ...Object.values(loads));
+  svg.setAttribute("viewBox", "0 0 620 360");
+  const step = trajectory.steps[state.frame];
+  const profile = trajectory.profiles[state.frame];
+  const previous = state.frame > 0 ? trajectory.profiles[state.frame - 1] : null;
+  const loads = trajectory.edge_loads[state.frame];
+  const nodes = new Map(network.nodes.map((node) => [node.id, node]));
+  const loadByEdge = Object.fromEntries(replay.edge_order.map((edge, index) => [edge, loads[index]]));
+  const maximumLoad = Math.max(1, Number(network.population) || Math.max(...loads));
+
+  const title = svgElement("title", { id: "network-view-title" });
+  title.textContent = `${NETWORK_LABELS[replay.benchmark]} network at round ${step}`;
+  const description = svgElement("desc", { id: "network-view-description" });
+  description.textContent = "White nodes and gray directed edges form the network. Wider red overlays encode larger edge loads. Agent points are placed schematically along their generated route choices.";
+  svg.append(title, description);
+
+  const defs = svgElement("defs");
+  const marker = svgElement("marker", {
+    id: "edge-arrow",
+    viewBox: "0 0 10 10",
+    refX: 9,
+    refY: 5,
+    markerWidth: 6,
+    markerHeight: 6,
+    orient: "auto-start-reverse",
+  });
+  marker.append(svgElement("path", { d: "M 0 0 L 10 5 L 0 10 z", class: "edge-arrow" }));
+  defs.append(marker);
+  svg.append(defs);
+
+  const edgePaths = new Map();
   for (const edge of network.edges) {
-    const source = network.nodes.find((node) => node.id === edge.source); const target = network.nodes.find((node) => node.id === edge.target); if (!source || !target) continue;
-    const offset = Number(edge.offset || 0);
-    const dx = target.x - source.x; const dy = target.y - source.y; const length = Math.max(1, Math.hypot(dx, dy));
-    const controlX = (source.x + target.x) / 2 - (dy / length) * offset;
-    const controlY = (source.y + target.y) / 2 + (dx / length) * offset;
-    const line = document.createElementNS(ns, "path"); line.setAttribute("d", `M ${source.x} ${source.y} Q ${controlX} ${controlY} ${target.x} ${target.y}`); line.setAttribute("fill", "none"); line.setAttribute("stroke", "#64748b"); line.setAttribute("stroke-width", String(2 + 9 * (loads[edge.id] || 0) / maxLoad)); line.setAttribute("marker-end", "url(#arrow)"); line.setAttribute("opacity", "0.78"); svg.append(line);
-    const text = document.createElementNS(ns, "text"); text.setAttribute("x", String(controlX)); text.setAttribute("y", String(controlY - 8)); text.setAttribute("text-anchor", "middle"); text.setAttribute("font-size", "12"); text.setAttribute("font-weight", "700"); text.setAttribute("paint-order", "stroke"); text.setAttribute("stroke", "white"); text.setAttribute("stroke-width", "4"); text.setAttribute("fill", "#101820"); text.textContent = `${edge.id}: k=${formatNumber(loads[edge.id] || 0)} · c=${edge.latency_label}${edge.toll_label ? ` · τ=${edge.toll_label}` : ""}`; svg.append(text);
+    const d = edgePath(edge, nodes);
+    const base = svgElement("path", {
+      d,
+      class: "network-edge-base",
+      "marker-end": "url(#edge-arrow)",
+    });
+    const edgeLoad = Number(loadByEdge[edge.id] || 0);
+    const overlay = svgElement("path", {
+      d,
+      class: edge.toll_label ? "network-edge-load tolled" : "network-edge-load",
+      "stroke-width": 1.5 + 7.5 * (edgeLoad / maximumLoad),
+      opacity: edgeLoad > 0 ? 0.28 + 0.62 * (edgeLoad / maximumLoad) : 0,
+    });
+    const edgeTitle = svgElement("title");
+    edgeTitle.textContent = `${edge.id}: load ${formatNumber(loadByEdge[edge.id] || 0)}, latency ${edge.latency_label}${edge.toll_label ? ", marginal-externality toll active" : ""}`;
+    overlay.append(edgeTitle);
+    svg.append(base, overlay);
+    edgePaths.set(edge.id, overlay);
+
+    if (network.edges.length <= 8) {
+      const point = edgeLabelPoint(edge, nodes);
+      const label = svgText(`load ${formatNumber(loadByEdge[edge.id] || 0)} · c=${edge.latency_label}`, {
+        x: point.x,
+        y: point.y - 8,
+        class: "network-edge-label",
+      });
+      svg.append(label);
+      if (edge.toll_label) {
+        svg.append(svgText("τ marginal", {
+          x: point.x,
+          y: point.y + 10,
+          class: "network-toll-label",
+        }));
+      }
+    }
   }
+
   for (const node of network.nodes) {
-    const circle = document.createElementNS(ns, "circle"); circle.setAttribute("cx", node.x); circle.setAttribute("cy", node.y); circle.setAttribute("r", node.kind === "terminal" ? "22" : "17"); circle.setAttribute("fill", node.kind === "source" ? "#0f766e" : node.kind === "terminal" ? "#c2415d" : "#ffffff"); circle.setAttribute("stroke", "#101820"); circle.setAttribute("stroke-width", "2"); svg.append(circle);
-    const text = document.createElementNS(ns, "text"); text.setAttribute("x", node.x); text.setAttribute("y", String(node.y + 5)); text.setAttribute("text-anchor", "middle"); text.setAttribute("font-size", "13"); text.setAttribute("font-weight", "800"); text.setAttribute("fill", node.kind === "internal" ? "#101820" : "#ffffff"); text.textContent = node.label; svg.append(text);
+    const circle = svgElement("circle", {
+      cx: node.x,
+      cy: node.y,
+      r: node.kind === "internal" ? 15 : 19,
+      class: "network-node",
+    });
+    const label = svgText(node.label.toUpperCase(), {
+      x: node.x,
+      y: Number(node.y) + 5,
+      class: "network-node-label",
+    });
+    svg.append(circle, label);
   }
-  const loadSummary = Object.entries(loads)
-    .map(([edge, load]) => `${edge} ${formatNumber(load)}`)
-    .join(", ");
-  byId("network-data-summary").textContent = `Terminal mean edge loads: ${loadSummary}. Edge labels state latency functions${network.edges.some((edge) => edge.toll_label) ? " and identify the marginal toll policy separately" : " and there are no tolls"}.`;
+
+  const updated = changedAgents(profile, previous, trajectory.updated_agents[state.frame]);
+  const groups = new Map();
+  network.agents.forEach((agent, agentIndex) => {
+    const action = agent.actions[profile[agentIndex]];
+    const key = action.edges.join("|");
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ agent, agentIndex, action });
+  });
+  for (const group of groups.values()) {
+    group.forEach((choice, rank) => {
+      const point = pointOnRoute(choice.action.edges, edgePaths, (rank + 1) / (group.length + 1));
+      if (!point) return;
+      const isUpdated = updated.has(choice.agentIndex);
+      const dot = svgElement("circle", {
+        cx: point.x,
+        cy: point.y,
+        r: isUpdated ? 7 : 4.5,
+        class: isUpdated ? "network-agent updated" : "network-agent",
+      });
+      const dotTitle = svgElement("title");
+      dotTitle.textContent = `${choice.agent.id}: ${choice.action.name}${isUpdated ? "; changed or updated at this checkpoint" : ""}`;
+      dot.append(dotTitle);
+      svg.append(dot);
+    });
+  }
 }
 
-function renderFindings() {
-  const container = byId("findings-grid");
-  container.replaceChildren(...state.findings.cards.map((finding) => {
-    const article = document.createElement("article"); article.className = "finding";
-    const value = document.createElement("p"); value.className = "finding-value"; value.textContent = finding.value;
-    const title = document.createElement("h3"); title.textContent = finding.title;
-    const text = document.createElement("p"); text.textContent = finding.text;
-    article.append(value, title, text); return article;
+function chartScale(domainStart, domainEnd, rangeStart, rangeEnd) {
+  const span = domainEnd - domainStart || 1;
+  return (value) => rangeStart + ((value - domainStart) / span) * (rangeEnd - rangeStart);
+}
+
+function renderTrajectoryChart() {
+  const replay = state.replay;
+  const trajectory = replay.trajectory;
+  const reference = referenceFor(replay);
+  const optimum = Number(reference?.optimal_social_latency);
+  const svg = byId("trajectory-chart");
+  svg.replaceChildren();
+  svg.setAttribute("viewBox", "0 0 520 340");
+  const title = svgElement("title", { id: "trajectory-chart-title" });
+  title.textContent = `True social latency for the selected ${NETWORK_LABELS[replay.benchmark]} replay`;
+  const description = svgElement("desc", { id: "trajectory-chart-description" });
+  description.textContent = `A red line shows seed ${replay.seed} through round ${trajectory.steps.at(-1)}. A dashed black line marks the exact optimum when available.`;
+  svg.append(title, description);
+
+  const left = 55;
+  const right = 500;
+  const top = 22;
+  const bottom = 286;
+  const finiteValues = trajectory.social_latency.filter(Number.isFinite);
+  if (Number.isFinite(optimum)) finiteValues.push(optimum);
+  const rawMin = Math.min(...finiteValues);
+  const rawMax = Math.max(...finiteValues);
+  const padding = Math.max((rawMax - rawMin) * 0.12, Math.abs(rawMax) * 0.025, 0.1);
+  const yMin = Math.max(0, rawMin - padding);
+  const yMax = rawMax + padding;
+  const x = chartScale(trajectory.steps[0], trajectory.steps.at(-1), left, right);
+  const y = chartScale(yMin, yMax, bottom, top);
+
+  for (let index = 0; index < 4; index += 1) {
+    const value = yMin + (index / 3) * (yMax - yMin);
+    const position = y(value);
+    svg.append(
+      svgElement("line", { x1: left, y1: position, x2: right, y2: position, class: "chart-grid" }),
+      svgText(formatNumber(value, 2), { x: left - 9, y: position + 4, class: "chart-tick y-tick" }),
+    );
+  }
+  svg.append(
+    svgElement("line", { x1: left, y1: top, x2: left, y2: bottom, class: "chart-axis" }),
+    svgElement("line", { x1: left, y1: bottom, x2: right, y2: bottom, class: "chart-axis" }),
+  );
+  for (const value of [trajectory.steps[0], Math.round(trajectory.steps.at(-1) / 2), trajectory.steps.at(-1)]) {
+    svg.append(svgText(String(value), { x: x(value), y: bottom + 22, class: "chart-tick" }));
+  }
+  svg.append(svgText("Round", { x: (left + right) / 2, y: 329, class: "chart-axis-label" }));
+
+  if (Number.isFinite(optimum)) {
+    const position = y(optimum);
+    svg.append(
+      svgElement("line", { x1: left, y1: position, x2: right, y2: position, class: "chart-reference" }),
+      svgText(`Optimum ${formatNumber(optimum)}`, { x: right - 4, y: position - 7, class: "chart-reference-label" }),
+    );
+  }
+
+  const points = trajectory.steps
+    .map((step, index) => `${x(step)},${y(trajectory.social_latency[index])}`)
+    .join(" ");
+  svg.append(svgElement("polyline", { points, class: "chart-trajectory" }));
+  const currentStep = trajectory.steps[state.frame];
+  const currentLatency = trajectory.social_latency[state.frame];
+  svg.append(
+    svgElement("line", {
+      x1: x(currentStep),
+      y1: top,
+      x2: x(currentStep),
+      y2: bottom,
+      class: "chart-current-guide",
+    }),
+    svgElement("circle", {
+      cx: x(currentStep),
+      cy: y(currentLatency),
+      r: 5.5,
+      class: "chart-current-point",
+    }),
+  );
+}
+
+function renderMetricsAndSummary() {
+  const replay = state.replay;
+  const trajectory = replay.trajectory;
+  const network = networkFor(replay);
+  const reference = referenceFor(replay);
+  const profile = trajectory.profiles[state.frame];
+  const step = trajectory.steps[state.frame];
+  const useRegret = replay.algorithm === "hedge";
+  const deviation = useRegret
+    ? trajectory.average_external_regret[state.frame]
+    : trajectory.exploitability[state.frame];
+  byId("current-latency").textContent = formatNumber(trajectory.social_latency[state.frame]);
+  byId("optimum-reference").textContent = formatNumber(reference?.optimal_social_latency);
+  byId("deviation-label").textContent = useRegret ? "Average external regret" : "Exploitability";
+  byId("current-deviation").textContent = formatNumber(deviation);
+  const definition = byId("deviation-definition");
+  const definedTerm = document.createElement("strong");
+  definedTerm.textContent = useRegret ? "Average external regret" : "Exploitability";
+  const definitionText = useRegret
+    ? " is how much an agent could have reduced its average cost by committing to its best single route in hindsight."
+    : " is the largest cost reduction currently available to one agent by switching routes alone.";
+  definition.replaceChildren(definedTerm, document.createTextNode(definitionText));
+
+  const routeCounts = new Map();
+  network.agents.forEach((agent, index) => {
+    const name = agent.actions[profile[index]].name;
+    routeCounts.set(name, (routeCounts.get(name) || 0) + 1);
+  });
+  const routes = [...routeCounts.entries()].map(([name, count]) => `${count} on ${name}`).join(", ");
+  const metricText = useRegret
+    ? `maximum average external regret ${formatNumber(deviation)}`
+    : `exploitability ${formatNumber(deviation)}`;
+  byId("simulation-summary").textContent = `Round ${step}: ${routes}. True social latency is ${formatNumber(trajectory.social_latency[state.frame])}; ${metricText}.`;
+  let completionNote = `The ${trajectory.steps.length} checkpoints are downsampled from actual action profiles through round ${state.explorer.horizon}.`;
+  if (replay.rounds_completed < state.explorer.horizon) {
+    completionNote = replay.termination_reason === "pure_nash_initial"
+      ? `The initial profile was already a pure equilibrium, so it is held at later checkpoints through round ${state.explorer.horizon}.`
+      : `Best response reached a pure equilibrium at round ${replay.rounds_completed}; that terminal profile is held at later checkpoints through round ${state.explorer.horizon}.`;
+  }
+  byId("simulation-caption").textContent = `This is a precomputed, downsampled replay of representative seed ${replay.seed} from the ${state.explorer.source_suite} suite, not a live stochastic rerun. ${completionNote} Agent points are spaced schematically along the routes they selected. The black line is an exact finite-game optimum.`;
+}
+
+function renderFindings(findings) {
+  state.findings = findings;
+  const selectedIds = ["best-response", "hedge-regret", "toll-ablation", "exact-interventions"];
+  const selected = selectedIds.map((id) => findings.cards.find((card) => card.id === id)).filter(Boolean);
+  const pigou = findings.case_study_evidence?.pigou?.values;
+  const braess = findings.case_study_evidence?.braess?.values;
+  const list = byId("findings-list");
+  list.replaceChildren(...selected.map((finding) => {
+    const article = document.createElement("article");
+    article.className = "finding";
+    const value = document.createElement("p");
+    value.className = "finding-value";
+    value.textContent = finding.value.replace(" PNE", "").replace(" median drop", "");
+    const copy = document.createElement("div");
+    const heading = document.createElement("h3");
+    heading.textContent = finding.title;
+    const text = document.createElement("p");
+    text.textContent = finding.text;
+    copy.append(heading, text);
+    article.append(value, copy);
+    return article;
   }));
+  renderResultsChart(pigou, braess);
 }
 
-function renderExactTable() {
-  const body = byId("exact-table").querySelector("tbody");
-  body.replaceChildren(...state.exact.rows.map((row) => {
-    const tr = document.createElement("tr");
-    const values = [row.instance, row.tolled ? "Marginal tolls" : "Untolled", String(row.equilibrium_count), formatNumber(row.optimal_social_latency), formatNumber(row.price_of_anarchy), formatNumber(row.price_of_stability)];
-    for (const [index, value] of values.entries()) { const cell = document.createElement(index === 0 ? "th" : "td"); if (index === 0) cell.setAttribute("scope", "row"); cell.textContent = value; tr.append(cell); }
-    return tr;
-  }));
+function renderResultsChart(pigou, braess) {
+  if (!pigou || !braess) return;
+  const svg = byId("results-chart");
+  svg.replaceChildren();
+  const title = svgElement("title", { id: "results-chart-title" });
+  title.textContent = "Exact inefficiency before and after intervention";
+  const description = svgElement("desc", { id: "results-chart-description" });
+  description.textContent = `Pigou changes from ${ratioLabel(pigou.untolled_price_of_anarchy)} to ${ratioLabel(pigou.tolled_price_of_anarchy)}, and Braess changes from ${ratioLabel(braess.central_price_of_anarchy)} to ${ratioLabel(braess.tolled_price_of_anarchy)}. Black circles mark the original network and red squares mark the intervention.`;
+  svg.append(title, description);
+  const left = 150;
+  const right = 660;
+  const top = 50;
+  const bottom = 235;
+  const x = chartScale(0.98, 1.37, left, right);
+  const rows = [
+    { label: "Pigou", before: pigou.untolled_price_of_anarchy, after: pigou.tolled_price_of_anarchy },
+    { label: "Braess", before: braess.central_price_of_anarchy, after: braess.tolled_price_of_anarchy },
+  ];
+  for (const [index, value] of [1, 1.1, 1.2, 4 / 3].entries()) {
+    const position = x(value);
+    svg.append(
+      svgElement("line", { x1: position, y1: top, x2: position, y2: bottom, class: "results-grid" }),
+      svgText(ratioLabel(value), { x: position, y: bottom + 25, class: "chart-tick" }),
+    );
+  }
+  rows.forEach((row, index) => {
+    const y = 95 + index * 90;
+    svg.append(
+      svgText(row.label, { x: left - 28, y: y + 5, class: "results-row-label" }),
+      svgElement("line", { x1: x(row.after), y1: y, x2: x(row.before), y2: y, class: "results-connector" }),
+      svgElement("circle", { cx: x(row.before), cy: y, r: 7, class: "results-before" }),
+      svgElement("rect", { x: x(row.after) - 7, y: y - 7, width: 14, height: 14, class: "results-after" }),
+      svgText(ratioLabel(row.before), { x: x(row.before), y: y - 15, class: "results-value-label" }),
+      svgText(ratioLabel(row.after), { x: x(row.after), y: y - 15, class: "results-value-label after" }),
+    );
+  });
+  svg.append(
+    svgElement("circle", { cx: left, cy: 20, r: 5.5, class: "results-before" }),
+    svgText("Before", { x: left + 12, y: 24, class: "results-legend" }),
+    svgElement("rect", { x: left + 90, y: 14.5, width: 11, height: 11, class: "results-after" }),
+    svgText("After intervention", { x: left + 108, y: 24, class: "results-legend" }),
+    svgText("Exact worst-equilibrium / optimum ratio", { x: (left + right) / 2, y: 292, class: "chart-axis-label" }),
+  );
+  byId("results-caption").textContent = "Exact symmetry-reduced finite-game comparisons from findings.json. The after point uses marginal tolls for Pigou and Braess; removing the Braess edge gives the same ratio as the tolled Braess case.";
 }
 
-function formatNumber(value) { return Number.isFinite(Number(value)) ? Number(value).toFixed(3).replace(/\.000$/, "") : "—"; }
-function formatRange(low, high) { if (low == null || high == null) return "No pure equilibrium found"; return Math.abs(low - high) < 1e-9 ? formatNumber(low) : `${formatNumber(low)}–${formatNumber(high)}`; }
+async function loadSite() {
+  bindControls();
+  const [explorerResult, findingsResult] = await Promise.allSettled([
+    fetchJson("data/explorer.json"),
+    fetchJson("data/findings.json"),
+  ]);
+  if (findingsResult.status === "fulfilled") renderFindings(findingsResult.value);
+  if (explorerResult.status === "fulfilled") {
+    try {
+      initializeExplorer(explorerResult.value);
+      return;
+    } catch (_error) {
+      // Keep the meaningful static fallback below.
+    }
+  }
+  byId("simulation-status").textContent = "The generated replay could not be loaded. The static topology and documentation links remain available.";
+}
 
-loadData().catch((error) => {
-  console.error(error);
-  byId("suite-meta").textContent = "Generated data could not be loaded. Static figures remain available.";
-  byId("trajectory-chart").style.display = "none";
-  byId("chart-fallback").style.display = "block";
-});
+loadSite();

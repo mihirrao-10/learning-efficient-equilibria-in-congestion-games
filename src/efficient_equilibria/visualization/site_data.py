@@ -9,6 +9,8 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any, cast
 
+from efficient_equilibria.experiments.aggregate import downsample_indices
+from efficient_equilibria.experiments.suites import REPLAY_BENCHMARKS
 from efficient_equilibria.results import read_json, write_json
 
 METRICS = (
@@ -225,6 +227,8 @@ def _validate_results(results: dict[str, Any]) -> None:
             "conditions",
             "runs",
             "best_response_selection",
+            "replays",
+            "replay_networks",
             "runtime_scaling",
         ),
         "results",
@@ -297,6 +301,7 @@ def _validate_results(results: dict[str, Any]) -> None:
     _validate_conditions(results, benchmarks, algorithms, seeds, tolls, horizon, trajectory_points)
     _validate_runs(results, benchmarks, algorithms, seeds, tolls)
     _validate_best_response_selection(results, benchmarks, seeds, tolls)
+    _validate_replays(results, algorithms, seeds[0], tolls, horizon, trajectory_points)
     _validate_scaling(results)
 
 
@@ -554,7 +559,7 @@ def _validate_terminal(value: Any, location: str) -> None:
         raise ValueError(f"{location}.action_frequencies_mean must sum to one")
 
 
-def _validate_network(value: Any, location: str, terminal_value: Any) -> None:
+def _validate_network(value: Any, location: str, terminal_value: Any | None = None) -> None:
     network = _object(value, location)
     _required(network, ("nodes", "edges"), location)
     nodes = _array(network["nodes"], f"{location}.nodes")
@@ -596,10 +601,266 @@ def _validate_network(value: Any, location: str, terminal_value: Any) -> None:
         if not isinstance(edge["toll_label"], str):
             raise ValueError(f"{location}.edges[{index}].toll_label must be a string")
         _number(edge["offset"], f"{location}.edges[{index}].offset")
-    terminal = _object(terminal_value, f"{location}.terminal_reference")
-    loads = _object(terminal["edge_loads_mean"], f"{location}.terminal_reference.edge_loads_mean")
-    if set(loads) != edge_ids:
-        raise ValueError(f"{location} edges do not match terminal edge-load keys")
+    if terminal_value is not None:
+        terminal = _object(terminal_value, f"{location}.terminal_reference")
+        loads = _object(
+            terminal["edge_loads_mean"], f"{location}.terminal_reference.edge_loads_mean"
+        )
+        if set(loads) != edge_ids:
+            raise ValueError(f"{location} edges do not match terminal edge-load keys")
+
+
+def _validate_replay_network(
+    value: Any, location: str
+) -> tuple[int, list[str], list[list[list[str]]]]:
+    network = _object(value, location)
+    _validate_network(network, location)
+    _required(network, ("population", "agents"), location)
+    population = _integer(network["population"], f"{location}.population", minimum=1)
+    nodes = _array(network["nodes"], f"{location}.nodes")
+    node_ids = {
+        _string(_object(node, f"{location}.nodes[]")["id"], f"{location}.nodes[].id")
+        for node in nodes
+    }
+    edges = _array(network["edges"], f"{location}.edges")
+    edge_order = [
+        _string(_object(edge, f"{location}.edges[]")["id"], f"{location}.edges[].id")
+        for edge in edges
+    ]
+    edge_ids = set(edge_order)
+    agents = _array(network["agents"], f"{location}.agents")
+    if len(agents) != population:
+        raise ValueError(f"{location}.agents must contain exactly population entries")
+    agent_ids: set[str] = set()
+    action_edges: list[list[list[str]]] = []
+    for agent_index, item in enumerate(agents):
+        agent_location = f"{location}.agents[{agent_index}]"
+        agent = _object(item, agent_location)
+        _required(agent, ("id", "origin", "destination", "actions"), agent_location)
+        identifier = _string(agent["id"], f"{agent_location}.id")
+        if identifier in agent_ids:
+            raise ValueError(f"{location}.agents contains duplicate id {identifier}")
+        agent_ids.add(identifier)
+        origin = _string(agent["origin"], f"{agent_location}.origin")
+        destination = _string(agent["destination"], f"{agent_location}.destination")
+        if origin not in node_ids or destination not in node_ids:
+            raise ValueError(f"{agent_location} references an unknown endpoint")
+        actions = _array(agent["actions"], f"{agent_location}.actions")
+        if not actions:
+            raise ValueError(f"{agent_location}.actions cannot be empty")
+        action_names: set[str] = set()
+        agent_action_edges: list[list[str]] = []
+        for action_index, action_value in enumerate(actions):
+            action_location = f"{agent_location}.actions[{action_index}]"
+            action = _object(action_value, action_location)
+            _required(action, ("name", "edges"), action_location)
+            name = _string(action["name"], f"{action_location}.name")
+            if name in action_names:
+                raise ValueError(f"{agent_location}.actions contains duplicate name {name}")
+            action_names.add(name)
+            route = [
+                _string(edge, f"{action_location}.edges[{index}]")
+                for index, edge in enumerate(_array(action["edges"], f"{action_location}.edges"))
+            ]
+            if not route or any(edge not in edge_ids for edge in route):
+                raise ValueError(f"{action_location}.edges must reference known network edges")
+            agent_action_edges.append(route)
+        action_edges.append(agent_action_edges)
+    return population, edge_order, action_edges
+
+
+def _validate_replays(
+    results: dict[str, Any],
+    algorithms: list[str],
+    representative_seed: int,
+    tolls: list[bool],
+    horizon: int,
+    trajectory_points: int,
+) -> None:
+    networks = _object(results["replay_networks"], "results.replay_networks")
+    expected_networks = {
+        f"{benchmark}:{str(tolled).lower()}"
+        for benchmark in REPLAY_BENCHMARKS
+        for tolled in tolls
+    }
+    if set(networks) != expected_networks:
+        raise ValueError("results.replay_networks must cover every public benchmark/toll pair")
+    validated_networks = {
+        key: _validate_replay_network(network, f"results.replay_networks.{key}")
+        for key, network in networks.items()
+    }
+
+    values = _array(results["replays"], "results.replays")
+    expected = {
+        (benchmark, algorithm, tolled)
+        for benchmark in REPLAY_BENCHMARKS
+        for algorithm in algorithms
+        for tolled in tolls
+    }
+    observed: set[tuple[str, str, bool]] = set()
+    expected_steps = downsample_indices(horizon + 1, trajectory_points)
+    for replay_index, value in enumerate(values):
+        location = f"results.replays[{replay_index}]"
+        replay = _object(value, location)
+        _required(
+            replay,
+            (
+                "benchmark",
+                "algorithm",
+                "tolled",
+                "seed",
+                "algorithm_seed",
+                "rounds_completed",
+                "termination_reason",
+                "final_profile_is_pure_nash",
+                "information_assumption",
+                "trajectory",
+                "edge_order",
+            ),
+            location,
+        )
+        benchmark = _string(replay["benchmark"], f"{location}.benchmark")
+        algorithm = _string(replay["algorithm"], f"{location}.algorithm")
+        tolled = _boolean(replay["tolled"], f"{location}.tolled")
+        key = (benchmark, algorithm, tolled)
+        if key not in expected or key in observed:
+            raise ValueError(f"{location} is an unexpected or duplicate replay: {key}")
+        observed.add(key)
+        if _integer(replay["seed"], f"{location}.seed", minimum=0) != representative_seed:
+            raise ValueError(f"{location}.seed must be the suite's first configured seed")
+        _integer(replay["algorithm_seed"], f"{location}.algorithm_seed", minimum=0)
+        rounds_completed = _integer(
+            replay["rounds_completed"], f"{location}.rounds_completed", minimum=0
+        )
+        if rounds_completed > horizon:
+            raise ValueError(f"{location}.rounds_completed exceeds the configured horizon")
+        _string(replay["termination_reason"], f"{location}.termination_reason")
+        _boolean(
+            replay["final_profile_is_pure_nash"],
+            f"{location}.final_profile_is_pure_nash",
+        )
+        _string(replay["information_assumption"], f"{location}.information_assumption")
+
+        network_key = f"{benchmark}:{str(tolled).lower()}"
+        population, edge_order, action_edges = validated_networks[network_key]
+        replay_edge_order = _string_list(replay["edge_order"], f"{location}.edge_order")
+        if replay_edge_order != edge_order:
+            raise ValueError(f"{location}.edge_order does not match its replay network")
+
+        trajectory = _object(replay["trajectory"], f"{location}.trajectory")
+        _required(
+            trajectory,
+            (
+                "steps",
+                "profiles",
+                "edge_loads",
+                "social_latency",
+                "exploitability",
+                "average_external_regret",
+                "updated_agents",
+                "action_changed",
+            ),
+            f"{location}.trajectory",
+        )
+        steps = [
+            _integer(step, f"{location}.trajectory.steps[{index}]", minimum=0)
+            for index, step in enumerate(
+                _array(trajectory["steps"], f"{location}.trajectory.steps")
+            )
+        ]
+        if steps != expected_steps:
+            raise ValueError(f"{location}.trajectory.steps is not the fixed suite checkpoint grid")
+        length = len(steps)
+        profiles = _array(trajectory["profiles"], f"{location}.trajectory.profiles")
+        loads = _array(trajectory["edge_loads"], f"{location}.trajectory.edge_loads")
+        if len(profiles) != length or len(loads) != length:
+            raise ValueError(f"{location}.trajectory profile/load lengths must match steps")
+        edge_index = {edge: index for index, edge in enumerate(edge_order)}
+        canonical_profiles: list[list[int]] = []
+        canonical_loads: list[list[int]] = []
+        for point_index, (profile_value, load_value) in enumerate(
+            zip(profiles, loads, strict=True)
+        ):
+            point_location = f"{location}.trajectory[{point_index}]"
+            profile_items = _array(profile_value, f"{point_location}.profile")
+            if len(profile_items) != population:
+                raise ValueError(f"{point_location}.profile has the wrong population")
+            profile: list[int] = []
+            derived_loads = [0] * len(edge_order)
+            for agent_index, action_value in enumerate(profile_items):
+                action = _integer(
+                    action_value, f"{point_location}.profile[{agent_index}]", minimum=0
+                )
+                if action >= len(action_edges[agent_index]):
+                    raise ValueError(f"{point_location}.profile contains an unknown action")
+                profile.append(action)
+                for edge in action_edges[agent_index][action]:
+                    derived_loads[edge_index[edge]] += 1
+            load_items = _array(load_value, f"{point_location}.edge_loads")
+            if len(load_items) != len(edge_order):
+                raise ValueError(f"{point_location}.edge_loads has the wrong edge count")
+            point_loads = [
+                _integer(load, f"{point_location}.edge_loads[{index}]", minimum=0)
+                for index, load in enumerate(load_items)
+            ]
+            if point_loads != derived_loads:
+                raise ValueError(f"{point_location}.edge_loads does not match its action profile")
+            canonical_profiles.append(profile)
+            canonical_loads.append(point_loads)
+
+        metric_series = {
+            name: _numeric_series(trajectory[name], f"{location}.trajectory.{name}", length)
+            for name in ("social_latency", "exploitability", "average_external_regret")
+        }
+        updated_agents = _array(
+            trajectory["updated_agents"], f"{location}.trajectory.updated_agents"
+        )
+        action_changed = _array(
+            trajectory["action_changed"], f"{location}.trajectory.action_changed"
+        )
+        if len(updated_agents) != length or len(action_changed) != length:
+            raise ValueError(f"{location}.trajectory update arrays must match steps")
+        for point_index, (agent, changed) in enumerate(
+            zip(updated_agents, action_changed, strict=True)
+        ):
+            if agent is not None:
+                agent_index = _integer(
+                    agent,
+                    f"{location}.trajectory.updated_agents[{point_index}]",
+                    minimum=0,
+                )
+                if agent_index >= population:
+                    raise ValueError(f"{location}.trajectory has an unknown updated agent")
+            if changed is not None:
+                _boolean(changed, f"{location}.trajectory.action_changed[{point_index}]")
+            if steps[point_index] > rounds_completed and (agent is not None or changed is not False):
+                raise ValueError(f"{location}.trajectory must mark carried-forward states as idle")
+        if updated_agents[0] is not None or action_changed[0] is not None:
+            raise ValueError(f"{location}.trajectory step zero cannot report an update")
+
+        carried_indices = [index for index, step in enumerate(steps) if step > rounds_completed]
+        if carried_indices:
+            first = carried_indices[0]
+            for index in carried_indices[1:]:
+                if canonical_profiles[index] != canonical_profiles[first]:
+                    raise ValueError(f"{location}.trajectory does not carry its terminal profile")
+                if canonical_loads[index] != canonical_loads[first]:
+                    raise ValueError(f"{location}.trajectory does not carry its terminal loads")
+                if any(
+                    not math.isclose(series[index], series[first], abs_tol=1e-12)
+                    for series in metric_series.values()
+                ):
+                    raise ValueError(f"{location}.trajectory does not carry terminal metrics")
+    if observed != expected:
+        raise ValueError(f"results.replays is missing public control cells: {sorted(expected - observed)}")
+
+    metadata = _object(results["metadata"], "results.metadata")
+    if _integer(
+        metadata.get("representative_replay_count"),
+        "results.metadata.representative_replay_count",
+        minimum=1,
+    ) != len(values):
+        raise ValueError("results.metadata.representative_replay_count does not match replays")
 
 
 def _validate_runs(
@@ -815,29 +1076,65 @@ def _validate_scaling(results: dict[str, Any]) -> None:
 def _explorer_payload(results: dict[str, Any], source_label: str) -> dict[str, Any]:
     config = _object(results["config"], "results.config")
     metadata = _object(results["metadata"], "results.metadata")
-    conditions = _array(results["conditions"], "results.conditions")
-    networks: dict[str, Any] = {}
-    for value in conditions:
-        condition = _object(value, "results.conditions[]")
-        key = f"{condition['benchmark']}:{str(condition['tolled']).lower()}"
-        networks.setdefault(key, condition["network"])
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "source": source_label,
         "source_suite": results["suite"],
         "config_hash": metadata["config_hash"],
         "generated_at_utc": metadata["generated_at_utc"],
-        "benchmarks": config["benchmarks"],
+        "benchmarks": list(REPLAY_BENCHMARKS),
         "algorithms": config["algorithms"],
-        "metrics": list(METRICS),
-        "seeds": config["seeds"],
+        "toll_conditions": config["toll_conditions"],
+        "representative_seed": _array(config["seeds"], "results.config.seeds")[0],
         "seed_count": metadata["seed_count"],
         "horizon": config["horizon"],
-        "uncertainty": conditions[0]["uncertainty"],
-        "conditions": conditions,
-        "networks": networks,
-        "exact_references": _object(results["exact"], "results.exact")["references"],
+        "checkpoints": _object(
+            _array(results["replays"], "results.replays")[0], "results.replays[0]"
+        )["trajectory"]["steps"],
+        "replays": results["replays"],
+        "replay_networks": results["replay_networks"],
+        "references": _compact_exact_references(results),
     }
+
+
+def _compact_exact_summary(value: Any, location: str) -> dict[str, Any]:
+    summary = _object(value, location)
+    return {
+        name: summary[name]
+        for name in (
+            "enumeration_mode",
+            "optimal_social_latency",
+            "best_equilibrium_social_latency",
+            "worst_equilibrium_social_latency",
+            "price_of_anarchy",
+            "price_of_stability",
+        )
+    }
+
+
+def _compact_exact_references(results: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    references = _object(_object(results["exact"], "results.exact")["references"], "references")
+    compact = {
+        benchmark: {
+            tolled: _compact_exact_summary(
+                summary, f"results.exact.references.{benchmark}.{tolled}"
+            )
+            for tolled, summary in _object(
+                references[benchmark], f"results.exact.references.{benchmark}"
+            ).items()
+        }
+        for benchmark in ("pigou", "parallel_links", "grid")
+    }
+    braess = _object(results["braess"], "results.braess")
+    compact["braess"] = {
+        "false": _compact_exact_summary(
+            braess["braess-central"], "results.braess.braess-central"
+        ),
+        "true": _compact_exact_summary(
+            braess["braess-central-tolled"], "results.braess.braess-central-tolled"
+        ),
+    }
+    return compact
 
 
 def _exact_payload(results: dict[str, Any], source_label: str) -> dict[str, Any]:
@@ -1192,7 +1489,7 @@ def _findings_payload(
                 "value": (
                     f"{best_response['pure_nash_endpoints']} / {best_response['run_count']} PNE"
                 ),
-                "title": "Strict asynchronous response terminated stably",
+                "title": "Best-response runs reached a pure equilibrium",
                 "text": (
                     "Every tested best-response run ended at zero measured exploitability. "
                     f"Across-seed welfare selection differed in "
@@ -1214,8 +1511,8 @@ def _findings_payload(
                     f"(round {hedge['baseline_round']}) to round {evidence['horizon']}, mean "
                     "maximum average external regret fell in "
                     f"{hedge['cells_with_lower_final_regret']} of {hedge['cell_count']} Hedge cells. "
-                    "This supports a time-average regret/empirical-CCE statement, not final-profile "
-                    "Nash convergence."
+                    "This supports a time-average regret statement, not final-profile Nash "
+                    "convergence."
                 ),
                 "evidence": hedge,
                 "source_paths": ["conditions[*].trajectory.average_external_regret"],
@@ -1234,6 +1531,24 @@ def _findings_payload(
                 "evidence": toll,
                 "source_paths": ["conditions[*].terminal", "conditions[*].trajectory.toll_revenue"],
             },
+            {
+                "id": "exact-interventions",
+                "value": (
+                    f"{_ratio_label(pigou['untolled_price_of_anarchy'])} → "
+                    f"{_ratio_label(pigou['tolled_price_of_anarchy'])}"
+                ),
+                "title": "Exact intervention examples close the inefficiency gap",
+                "text": (
+                    "The principal finite Pigou example changes from a worst-equilibrium ratio "
+                    f"of {_ratio_label(pigou['untolled_price_of_anarchy'])} to "
+                    f"{_ratio_label(pigou['tolled_price_of_anarchy'])}; Braess changes from "
+                    f"{_ratio_label(braess['central_price_of_anarchy'])} to "
+                    f"{_ratio_label(braess['tolled_price_of_anarchy'])}. These are exact "
+                    "calculations, not learned estimates."
+                ),
+                "evidence": {"pigou": pigou, "braess": braess},
+                "source_paths": ["pigou_scaling", "braess"],
+            },
         ],
         "case_studies": {"pigou": pigou_text, "braess": braess_text},
         "case_study_evidence": {
@@ -1249,6 +1564,13 @@ def _fmt(value: Any, digits: int = 4) -> str:
     if number != 0 and abs(number) < 10 ** (-(digits - 1)):
         return f"{number:.3e}"
     return f"{number:.{digits}f}".rstrip("0").rstrip(".")
+
+
+def _ratio_label(value: Any) -> str:
+    number = float(value)
+    if math.isclose(number, 4.0 / 3.0, rel_tol=0.0, abs_tol=1e-9):
+        return "4/3"
+    return _fmt(number, 2)
 
 
 def _fmt_scientific(value: Any) -> str:
@@ -1295,8 +1617,8 @@ def _render_results(results: dict[str, Any], evidence: dict[str, Any], source_la
             f"Aggregate trajectories use the configured {seed_count} paired seeds and "
             "pointwise normal-approximation 95% confidence intervals (mean ± 1.96 standard "
             "errors). Terminal `social_latency_sd` is a sample standard deviation, not a "
-            "confidence interval. Individual deterministic seed trajectories are retained in "
-            "the generated explorer."
+            "confidence interval. The generated explorer separately retains a compact, "
+            "fixed-checkpoint replay of the first configured seed for each public control cell."
         ),
         (
             "The paired exogenous initialization is displayed at step zero but excluded from "
@@ -1541,7 +1863,7 @@ def _render_resume(results: dict[str, Any], evidence: dict[str, Any], source_lab
             "",
             "## Technology",
             "",
-            "Python 3.11+ · NumPy · NetworkX · Matplotlib · PyYAML · pytest · Ruff · mypy · vanilla JavaScript · Plotly · GitHub Actions · GitHub Pages",
+            "Python 3.11+ · NumPy · NetworkX · Matplotlib · PyYAML · pytest · Ruff · mypy · vanilla JavaScript · custom SVG · GitHub Actions · GitHub Pages",
             "",
             "## Homepage-card description",
             "",

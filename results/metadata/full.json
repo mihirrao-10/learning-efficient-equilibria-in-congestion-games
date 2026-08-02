@@ -78,14 +78,15 @@
       "numpy": "2.5.1",
       "pyyaml": "6.0.3"
     },
-    "generated_at_utc": "2026-08-01T20:16:00.128948+00:00",
-    "git_commit": null,
+    "generated_at_utc": "2026-08-02T00:22:39.294649+00:00",
+    "git_commit": "50d1c87a9e4ac01df3acd7ac0a494913c6e7830e",
     "platform": "macOS-26.5-arm64-arm-64bit-Mach-O",
     "primary_learning_run_count": 480,
     "python": "3.14.4",
+    "representative_replay_count": 32,
     "run_count": 480,
     "runtime_profile_count": 11,
     "seed_count": 20,
-    "suite_runtime_seconds": 199.34059308300493
+    "suite_runtime_seconds": 185.02669570801663
   }
 }

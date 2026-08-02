@@ -8,6 +8,9 @@ from typing import Any
 
 import pytest
 
+from efficient_equilibria.config import load_suite_config
+from efficient_equilibria.experiments.runner import _representative_replays
+from efficient_equilibria.experiments.suites import REPLAY_BENCHMARKS
 from efficient_equilibria.visualization import site_data
 from efficient_equilibria.visualization.site_data import build_site_data
 
@@ -16,11 +19,27 @@ QUICK_RESULTS = ROOT / "results" / "aggregate" / "quick.json"
 
 
 @pytest.fixture(scope="module")
+def replay_ready_quick_results(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    source = _read_json(QUICK_RESULTS)
+    config = load_suite_config(ROOT / "configs" / "quick.yaml")
+    replays, networks = _representative_replays(config)
+    source["replays"] = replays
+    source["replay_networks"] = networks
+    source["metadata"]["representative_replay_count"] = len(replays)
+    root = tmp_path_factory.mktemp("replay-ready-results")
+    output = root / "results" / "aggregate" / "quick.json"
+    output.parent.mkdir(parents=True)
+    output.write_text(json.dumps(source), encoding="utf-8")
+    return output
+
+
+@pytest.fixture(scope="module")
 def generated_site_data(
     tmp_path_factory: pytest.TempPathFactory,
+    replay_ready_quick_results: Path,
 ) -> tuple[Path, tuple[Path, Path, Path, Path, Path]]:
     build_root = tmp_path_factory.mktemp("site-data-build")
-    outputs = build_site_data(QUICK_RESULTS, build_root / "site")
+    outputs = build_site_data(replay_ready_quick_results, build_root / "site")
     return build_root, outputs
 
 
@@ -49,7 +68,7 @@ def test_static_site_has_required_backend_free_sources() -> None:
     )
     assert all(path.is_file() for path in required)
     app = (ROOT / "site" / "app.js").read_text(encoding="utf-8")
-    for generated_name in ("explorer.json", "exact.json", "findings.json"):
+    for generated_name in ("explorer.json", "findings.json"):
         assert f"data/{generated_name}" in app
 
 
@@ -72,32 +91,74 @@ def test_build_writes_complete_browser_schemas_and_docs(
     exact = _read_json(exact_path)
     findings = _read_json(findings_path)
     config = source["config"]
-    expected_cells = (
-        len(config["benchmarks"]) * len(config["algorithms"]) * len(config["toll_conditions"])
-    )
 
-    assert explorer["schema_version"] == 1
+    assert explorer["schema_version"] == 2
     assert explorer["source_suite"] == source["suite"]
     assert explorer["seed_count"] == len(config["seeds"])
+    assert explorer["representative_seed"] == config["seeds"][0]
     assert explorer["horizon"] == config["horizon"]
-    assert len(explorer["conditions"]) == expected_cells
-    assert len(explorer["networks"]) == len(config["benchmarks"]) * len(config["toll_conditions"])
-    assert explorer["exact_references"] == source["exact"]["references"]
-
-    for condition in explorer["conditions"]:
-        assert condition["seeds"] == config["seeds"]
-        assert set(condition["individual"]) == {str(seed) for seed in config["seeds"]}
-        assert condition["steps"][0] == 0
-        assert condition["steps"][-1] == config["horizon"]
-        for metric in explorer["metrics"]:
-            aggregate = condition["trajectory"][metric]
-            assert len(aggregate["mean"]) == len(condition["steps"])
-            assert len(aggregate["lower_95_ci"]) == len(condition["steps"])
-            assert len(aggregate["upper_95_ci"]) == len(condition["steps"])
-            for seed in config["seeds"]:
-                assert len(condition["individual"][str(seed)][metric]) == len(condition["steps"])
-        assert condition["network"]["nodes"]
-        assert condition["network"]["edges"]
+    assert explorer["benchmarks"] == list(REPLAY_BENCHMARKS)
+    assert explorer["algorithms"] == config["algorithms"]
+    assert explorer["toll_conditions"] == config["toll_conditions"]
+    assert "conditions" not in explorer
+    assert "metrics" not in explorer
+    expected_replay_keys = {
+        (benchmark, algorithm, tolled)
+        for benchmark in REPLAY_BENCHMARKS
+        for algorithm in config["algorithms"]
+        for tolled in config["toll_conditions"]
+    }
+    assert {
+        (replay["benchmark"], replay["algorithm"], replay["tolled"])
+        for replay in explorer["replays"]
+    } == expected_replay_keys
+    assert set(explorer["replay_networks"]) == {
+        f"{benchmark}:{str(tolled).lower()}"
+        for benchmark in REPLAY_BENCHMARKS
+        for tolled in config["toll_conditions"]
+    }
+    assert explorer["checkpoints"][0] == 0
+    assert explorer["checkpoints"][-1] == config["horizon"]
+    for replay in explorer["replays"]:
+        trajectory = replay["trajectory"]
+        assert trajectory["steps"] == explorer["checkpoints"]
+        assert replay["seed"] == config["seeds"][0]
+        assert all(
+            len(trajectory[name]) == len(explorer["checkpoints"])
+            for name in (
+                "profiles",
+                "edge_loads",
+                "social_latency",
+                "exploitability",
+                "average_external_regret",
+                "updated_agents",
+                "action_changed",
+            )
+        )
+        network = explorer["replay_networks"][
+            f"{replay['benchmark']}:{str(replay['tolled']).lower()}"
+        ]
+        assert replay["edge_order"] == [edge["id"] for edge in network["edges"]]
+        assert len(network["agents"]) == network["population"]
+        assert all(action["edges"] for agent in network["agents"] for action in agent["actions"])
+    assert set(explorer["references"]) == set(REPLAY_BENCHMARKS)
+    for benchmark in REPLAY_BENCHMARKS:
+        for tolled in config["toll_conditions"]:
+            reference = explorer["references"][benchmark][str(tolled).lower()]
+            assert reference["optimal_social_latency"] >= 0
+            assert reference["worst_equilibrium_social_latency"] >= reference[
+                "optimal_social_latency"
+            ]
+    braess_best_response = next(
+        replay
+        for replay in explorer["replays"]
+        if replay["benchmark"] == "braess"
+        and replay["algorithm"] == "best_response"
+        and replay["tolled"] is False
+    )
+    assert braess_best_response["trajectory"]["social_latency"][0] == pytest.approx(12.25)
+    assert braess_best_response["trajectory"]["social_latency"][-1] == pytest.approx(14.25)
+    assert braess_best_response["trajectory"]["exploitability"][-1] == pytest.approx(0.0)
 
     assert exact["schema_version"] == 1
     assert exact["rows"] == source["exact"]["rows"]
@@ -132,6 +193,8 @@ def test_build_writes_complete_browser_schemas_and_docs(
         assert "TODO" not in text
         assert "TBD" not in text
         assert "X%" not in text
+    assert "custom SVG" in resume_text
+    assert "Plotly" not in resume_text
 
 
 def test_findings_values_are_recomputed_from_source_results(
@@ -194,10 +257,13 @@ def test_findings_values_are_recomputed_from_source_results(
         braess_evidence["tolled_worst_equilibrium"]
         == source["braess"]["braess-central-tolled"]["worst_equilibrium_social_latency"]
     )
+    assert cards["exact-interventions"]["value"] == "4/3 → 1"
 
 
-def test_schema_validation_rejects_missing_individual_seed(tmp_path: Path) -> None:
-    corrupted = _read_json(QUICK_RESULTS)
+def test_schema_validation_rejects_missing_individual_seed(
+    tmp_path: Path, replay_ready_quick_results: Path
+) -> None:
+    corrupted = _read_json(replay_ready_quick_results)
     seed = str(corrupted["config"]["seeds"][0])
     del corrupted["conditions"][0]["individual"][seed]
     bad_results = tmp_path / "results" / "aggregate" / "bad.json"
@@ -208,11 +274,38 @@ def test_schema_validation_rejects_missing_individual_seed(tmp_path: Path) -> No
         build_site_data(bad_results, tmp_path / "site")
 
 
-def test_schema_validation_rejects_unknown_version(tmp_path: Path) -> None:
-    corrupted = _read_json(QUICK_RESULTS)
+def test_schema_validation_rejects_unknown_version(
+    tmp_path: Path, replay_ready_quick_results: Path
+) -> None:
+    corrupted = _read_json(replay_ready_quick_results)
     corrupted["schema_version"] = 99
     bad_results = tmp_path / "bad-version.json"
     bad_results.write_text(json.dumps(corrupted), encoding="utf-8")
 
     with pytest.raises(ValueError, match="schema_version must equal 1"):
+        build_site_data(bad_results, tmp_path / "site")
+
+
+def test_schema_validation_rejects_replay_load_inconsistent_with_profile(
+    tmp_path: Path, replay_ready_quick_results: Path
+) -> None:
+    corrupted = _read_json(replay_ready_quick_results)
+    corrupted["replays"][0]["trajectory"]["edge_loads"][0][0] += 1
+    bad_results = tmp_path / "bad-replay-load.json"
+    bad_results.write_text(json.dumps(corrupted), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="edge_loads does not match its action profile"):
+        build_site_data(bad_results, tmp_path / "site")
+
+
+def test_schema_validation_rejects_missing_public_replay(
+    tmp_path: Path, replay_ready_quick_results: Path
+) -> None:
+    corrupted = _read_json(replay_ready_quick_results)
+    corrupted["replays"].pop()
+    corrupted["metadata"]["representative_replay_count"] -= 1
+    bad_results = tmp_path / "missing-replay.json"
+    bad_results.write_text(json.dumps(corrupted), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="missing public control cells"):
         build_site_data(bad_results, tmp_path / "site")
