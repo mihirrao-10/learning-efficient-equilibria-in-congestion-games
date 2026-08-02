@@ -102,10 +102,10 @@ The complete `full` suite took 185.027 seconds. The microprofiles below are seco
 | paths | 2 | 6 | 2 | 2 | 60 | 0.02631 |
 | paths | 3 | 6 | 3 | 3 | 60 | 0.03211 |
 | paths | 4 | 6 | 4 | 34 | 60 | 0.05763 |
-| network_edges | 17 | 6 | 3 | — | 60 | 0.03431 |
-| network_edges | 33 | 6 | 3 | — | 60 | 0.03494 |
-| network_edges | 48 | 6 | 3 | — | 60 | 0.03733 |
-| network_edges | 74 | 6 | 3 | — | 60 | 0.0393 |
+| network_edges | 17 | 6 | 3 | Not available | 60 | 0.03431 |
+| network_edges | 33 | 6 | 3 | Not available | 60 | 0.03494 |
+| network_edges | 48 | 6 | 3 | Not available | 60 | 0.03733 |
+| network_edges | 74 | 6 | 3 | Not available | 60 | 0.0393 |
 
 ## Interpretation limits
 

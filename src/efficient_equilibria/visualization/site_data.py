@@ -1792,13 +1792,19 @@ def _render_results(results: dict[str, Any], evidence: dict[str, Any], source_la
                 (
                     str(row["axis"]),
                     str(row["value"]),
-                    str(row.get("agents", row.get("value") if row["axis"] == "agents" else "—")),
                     str(
                         row.get(
-                            "actions_per_agent", row.get("value") if row["axis"] == "paths" else "—"
+                            "agents",
+                            row.get("value") if row["axis"] == "agents" else "Not available",
                         )
                     ),
-                    str(row.get("edges", "—")),
+                    str(
+                        row.get(
+                            "actions_per_agent",
+                            row.get("value") if row["axis"] == "paths" else "Not available",
+                        )
+                    ),
+                    str(row.get("edges", "Not available")),
                     str(row["horizon"]),
                     _fmt(row["seconds"], 5),
                 )

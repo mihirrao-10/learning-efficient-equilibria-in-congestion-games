@@ -62,6 +62,7 @@ def test_project_root_falls_back_to_repository_working_directory(
 def test_static_site_has_required_backend_free_sources() -> None:
     required = (
         ROOT / "site" / "index.html",
+        ROOT / "site" / "base.css",
         ROOT / "site" / "styles.css",
         ROOT / "site" / "app.js",
         ROOT / "site" / ".nojekyll",
@@ -70,6 +71,58 @@ def test_static_site_has_required_backend_free_sources() -> None:
     app = (ROOT / "site" / "app.js").read_text(encoding="utf-8")
     for generated_name in ("explorer.json", "findings.json"):
         assert f"data/{generated_name}" in app
+
+
+def test_static_site_uses_shared_story_structure_and_checked_replay_contract() -> None:
+    html = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+    app = (ROOT / "site" / "app.js").read_text(encoding="utf-8")
+
+    assert html.index('href="base.css"') < html.index('href="styles.css"')
+    sections = (
+        '<nav class="project-nav"',
+        '<section class="intro reading-column"',
+        '<section class="story reading-column"',
+        '<section class="interactive-section"',
+        '<section class="results reading-column"',
+        '<section class="implementation reading-column"',
+        '<section class="technical-details reading-column"',
+        '<footer class="project-footer"',
+    )
+    positions = [html.index(section) for section in sections]
+    assert positions == sorted(positions)
+    for label in ("The idea", "Interactive experiment", "Results", "How it works"):
+        assert f'<p class="section-heading">{label}</p>' in html
+    assert 'data-network-preset="braess"' in html
+    assert "Scalable Vector Graphics (SVG)" in html
+    assert "JavaScript Object Notation (JSON)" in html
+    for replay_field in (
+        "profiles",
+        "edge_loads",
+        "social_latency",
+        "exploitability",
+        "average_external_regret",
+        "updated_agents",
+        "action_changed",
+    ):
+        assert replay_field in app
+    assert "EXPECTED_SCHEMA_VERSION = 2" in app
+    assert "Math.random" not in app
+
+
+def test_visible_site_sources_do_not_contain_forbidden_unicode_dashes() -> None:
+    visible_sources = [
+        ROOT / "site" / "index.html",
+        ROOT / "site" / "app.js",
+        *sorted((ROOT / "site" / "data").glob("*.json")),
+        ROOT / "src" / "efficient_equilibria" / "visualization" / "site_data.py",
+        ROOT / "src" / "efficient_equilibria" / "visualization" / "static.py",
+        ROOT / "docs" / "RESULTS.md",
+        ROOT / "docs" / "RESUME.md",
+    ]
+    for source in visible_sources:
+        text = source.read_text(encoding="utf-8")
+        assert "\N{EN DASH}" not in text, source
+        assert "\N{EM DASH}" not in text, source
 
 
 def test_build_writes_complete_browser_schemas_and_docs(
