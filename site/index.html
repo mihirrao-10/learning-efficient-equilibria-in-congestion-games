@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Learning Efficient Equilibria in Congestion Games</title>
-  <meta name="description" content="An accessible, data-backed explanation of selfish routing, learning dynamics, exact equilibria, and marginal-externality tolls in finite congestion games.">
+  <meta name="description" content="A guided, data-backed case study of selfish routing, congestion games, decentralized learning, exact equilibria, and marginal-externality tolls.">
   <meta property="og:title" content="Learning Efficient Equilibria in Congestion Games">
-  <meta property="og:description" content="See how route-learning rules and congestion tolls change individual choices and total latency.">
+  <meta property="og:description" content="Why sensible route choices can make everyone worse off, and what learning and tolls can change.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://mihirrao-10.github.io/learning-efficient-equilibria-in-congestion-games/">
   <meta property="og:image" content="https://mihirrao-10.github.io/learning-efficient-equilibria-in-congestion-games/assets/og.png">
@@ -16,312 +16,776 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="base.css">
-  <link rel="stylesheet" href="styles.css">
-  <script defer src="app.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.18.0/dist/katex.min.css" integrity="sha384-KfwFj/Q/jGrY4ijtfzWyW5NXzT5irvfnTq6aRnH2xPvLzLdi1XyVr7w4l2uwTq0V" crossorigin="anonymous">
+  <link rel="stylesheet" href="./base.css">
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.18.0/dist/katex.min.js" integrity="sha384-OE4SMRr5gMJQzKSD08J46vKsKgY8NxVtO1LW+/q3NJ0WHsGsdN4oebgEjwwWuyvG" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.18.0/dist/contrib/auto-render.min.js" integrity="sha384-bjyGPfbij8/NDKJhSGZNP/khQVgtHUE5exjm4Ydllo42FwIgYsdLO2lXGmRBf5Mz" crossorigin="anonymous"></script>
+  <script defer src="./app.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
 
   <nav class="project-nav" aria-label="Project navigation">
     <a href="https://mihirrao-10.github.io/">← Mihir Rao</a>
-    <a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games">GitHub</a>
+    <div>
+      <a href="#replay">Replay</a>
+      <a href="#results">Results</a>
+      <a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games">GitHub</a>
+    </div>
   </nav>
 
   <main id="main">
-    <section class="intro reading-column" aria-labelledby="project-title">
-      <p class="section-heading">Research project</p>
-      <h1 id="project-title">Learning Efficient Equilibria in Congestion Games</h1>
-      <p class="intro-lead">Imagine many drivers choosing between roads at the same time. Each driver wants the fastest route, but a road becomes slower as more drivers use it. A collection of individually sensible choices can therefore create a poor outcome for the group.</p>
-      <p>This project represents drivers as route-selecting agents, compares four learning rules, and computes exact equilibrium and welfare references when the finite game is small enough. It then adds marginal-externality tolls and measures whether changed incentives reduce the delay experienced by everyone.</p>
-      <p class="technology-line">Python · Algorithmic game theory · Multi-agent learning · Reinforcement learning</p>
-    </section>
+    <article>
+      <header class="intro reading-column">
+        <p class="chapter-kicker">Research case study</p>
+        <h1>Learning Efficient Equilibria in Congestion Games</h1>
+        <p class="intro-lead">Every driver chooses a route that looks sensible. The road each person chooses changes what everybody else experiences. The result can be stable, predictable, and still needlessly bad.</p>
+        <blockquote class="research-question">
+          <p>How do decentralized learning rules select outcomes in finite congestion games, and can tolls align individual incentives with social efficiency?</p>
+        </blockquote>
+        <p>This project answers that question with exact finite-game calculations and checked experiments. It compares asynchronous best response, fictitious play, Hedge, and stateless independent Q-learning, then repeats the study with a discrete marginal-externality toll.</p>
+        <p class="technology-line">Python · Algorithmic game theory · Multi-agent learning · Exact analysis · Reproducible experiments</p>
+        <nav class="chapter-map" aria-label="Case study chapters">
+          <p>Read the argument</p>
+          <ol>
+            <li><a href="#puzzle">The puzzle</a></li>
+            <li><a href="#pigou">Pigou's network</a></li>
+            <li><a href="#finite-game">The finite game</a></li>
+            <li><a href="#equilibrium">Equilibrium and efficiency</a></li>
+            <li><a href="#potential">Potential</a></li>
+            <li><a href="#learning-rules">Four learning rules</a></li>
+            <li><a href="#regret">Regret and time averages</a></li>
+            <li><a href="#tolls">Correcting the externality</a></li>
+            <li><a href="#braess">Braess's paradox</a></li>
+            <li><a href="#replay">Guided replay</a></li>
+            <li><a href="#results">Checked results</a></li>
+            <li><a href="#implementation">Implementation</a></li>
+          </ol>
+        </nav>
+      </header>
 
-    <section class="story reading-column" aria-labelledby="idea-title">
-      <p class="section-heading">The idea</p>
-      <h2 id="idea-title">Why selfish routes can make everyone slower</h2>
-      <p>A <strong>congestion game</strong> has several agents who share resources. Here, an agent chooses one complete route. Every edge has a latency function, so one person's route can raise the delay paid by other people using the same edge.</p>
-
-      <div class="worked-example pigou-example">
-        <div class="worked-example-copy">
-          <p class="eyebrow">A two-road example</p>
-          <h3>Pigou's network</h3>
-          <p>Start with a continuum of traffic of total mass 1. One road always costs 1. The other costs <em>x</em>, where <em>x</em> is the fraction of traffic using it. The remaining fraction, 1 minus <em>x</em>, uses the constant road.</p>
+      <section id="puzzle" class="chapter reading-column" aria-labelledby="puzzle-title">
+        <p class="chapter-kicker">Chapter 1</p>
+        <h2 id="puzzle-title">Everyone chooses sensibly, yet everyone loses</h2>
+        <p>Each driver wants the cheapest available route. That sounds like a recipe for a good allocation, until the price of a route depends on how many other people choose it. Joining a crowded road changes not only your own trip, but the trips of everyone already there.</p>
+        <p>A <strong>congestion game</strong> turns that interaction into a precise model. Agents choose shared resources, those resources become more costly with load, and each agent pays the costs on the resources in its chosen action. In this project, an action is a complete directed route.</p>
+        <div class="logic-chain" aria-label="The congestion feedback loop">
+          <span>Private route choice</span>
+          <span aria-hidden="true">→</span>
+          <span>Shared edge load</span>
+          <span aria-hidden="true">→</span>
+          <span>Everyone's latency</span>
         </div>
-        <figure class="pigou-figure">
-          <svg viewBox="0 0 620 230" role="img" aria-labelledby="pigou-title pigou-description">
-            <title id="pigou-title">Pigou network with two roads</title>
-            <desc id="pigou-description">A source and destination are connected by a constant-cost upper road and a congestion-dependent lower road.</desc>
-            <path class="pigou-road-shadow" d="M90 115 C220 20 400 20 530 115"></path>
-            <path class="pigou-road" d="M90 107 C220 12 400 12 530 107"></path>
-            <path class="pigou-road-shadow" d="M90 115 C220 210 400 210 530 115"></path>
-            <path class="pigou-road emphasized" d="M90 107 C220 202 400 202 530 107"></path>
-            <circle class="pigou-node" cx="90" cy="107" r="22"></circle>
-            <circle class="pigou-node" cx="530" cy="107" r="22"></circle>
-            <text class="pigou-node-label" x="90" y="113">S</text>
-            <text class="pigou-node-label" x="530" y="113">T</text>
-            <text class="pigou-label" x="310" y="35">constant road: cost 1</text>
-            <text class="pigou-label emphasized" x="310" y="205">congestion road: cost x</text>
+        <p>The hard part is not merely finding a stable outcome. It is understanding which stable outcome decentralized behavior selects, whether learning settles at all, and whether the selected outcome is socially efficient. Those are separate questions.</p>
+        <p>The four rules studied here use very different evidence: an exact current counterfactual, a belief about opponents, a full vector of route costs, or only the cost actually experienced. We will introduce each only after the game itself is clear.</p>
+      </section>
+
+      <section id="pigou" class="chapter reading-column" aria-labelledby="pigou-title">
+        <p class="chapter-kicker">Chapter 2</p>
+        <h2 id="pigou-title">Pigou's network, one line at a time</h2>
+        <p>Begin with a continuum of traffic with total mass 1. Every infinitesimal driver travels from source <span class="math" aria-label="s">\(s\)</span> to destination <span class="math" aria-label="t">\(t\)</span>. The upper road always costs 1. The lower road costs the fraction of traffic using it.</p>
+
+        <figure class="concept-figure pigou-concept">
+          <svg viewBox="0 0 640 210" role="img" aria-labelledby="pigou-diagram-title pigou-diagram-desc">
+            <title id="pigou-diagram-title">Pigou network with two parallel routes</title>
+            <desc id="pigou-diagram-desc">A source and destination are connected by an upper constant-cost route and a lower congestion-dependent route.</desc>
+            <path class="concept-road" d="M90 105 C220 24 420 24 550 105"></path>
+            <path class="concept-road accent" d="M90 105 C220 186 420 186 550 105"></path>
+            <circle class="concept-node" cx="90" cy="105" r="19"></circle>
+            <circle class="concept-node" cx="550" cy="105" r="19"></circle>
+            <text class="concept-node-text" x="90" y="111">s</text>
+            <text class="concept-node-text" x="550" y="111">t</text>
+            <text class="concept-route-text" x="320" y="30">constant route</text>
+            <text class="concept-route-text accent" x="320" y="194">congestion route</text>
           </svg>
-          <figcaption>This continuum calculation is an illustration. The experiments below use a finite population of atomic agents.</figcaption>
+          <div class="diagram-legend" aria-label="Pigou route latencies">
+            <span><i class="legend-stroke black"></i><span class="math" aria-label="ell one of x equals one">\(\ell_1(x)=1\)</span></span>
+            <span><i class="legend-stroke red"></i><span class="math" aria-label="ell two of x equals x">\(\ell_2(x)=x\)</span></span>
+          </div>
+          <figcaption>The variable <span class="math" aria-label="x">\(x\)</span> is the fraction using the congestion road. The remaining fraction <span class="math" aria-label="one minus x">\(1-x\)</span> uses the constant road.</figcaption>
         </figure>
-      </div>
 
-      <div class="equation-block">
-        <p class="equation-label">Pigou costs and social cost</p>
-        <math class="equation" display="block" aria-label="c one of x equals one, c two of x equals x, and social cost of x equals one minus x times one plus x squared">
-          <semantics>
-            <mtable columnalign="left">
-              <mtr><mtd><msub><mi>c</mi><mn>1</mn></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mn>1</mn></mtd></mtr>
-              <mtr><mtd><msub><mi>c</mi><mn>2</mn></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mi>x</mi></mtd></mtr>
-              <mtr><mtd><mi>SC</mi><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mo>(</mo><mn>1</mn><mo>-</mo><mi>x</mi><mo>)</mo><mo>·</mo><mn>1</mn><mo>+</mo><msup><mi>x</mi><mn>2</mn></msup></mtd></mtr>
-            </mtable>
-            <annotation encoding="application/x-tex">c_1(x)=1; c_2(x)=x; SC(x)=(1-x)\cdot 1+x^2</annotation>
-          </semantics>
-        </math>
-        <p>The social cost adds the delay on both roads. It is minimized at <em>x</em> = 1/2, giving cost 3/4. Yet if everyone uses the congestion road, each driver sees cost 1 and moving alone to the constant road does not help. That is an equilibrium with cost 1. Its cost divided by the optimum is 4/3.</p>
-      </div>
+        <h3>First derive the total cost</h3>
+        <p>The constant road carries mass <span class="math" aria-label="one minus x">\(1-x\)</span>, and each unit on it pays 1. The congestion road carries mass <span class="math" aria-label="x">\(x\)</span>, and each unit on it pays <span class="math" aria-label="x">\(x\)</span>. Add the two contributions:</p>
+        <div class="math-display" aria-label="Social cost of x equals one minus x times one plus x times x, which equals one minus x plus x squared">
+          \[
+          \begin{aligned}
+          SC(x)
+            &= \underbrace{(1-x)\cdot 1}_{\text{constant road}}
+             + \underbrace{x\cdot x}_{\text{congestion road}} \\
+            &= 1-x+x^2.
+          \end{aligned}
+          \]
+        </div>
+        <p>The second term is quadratic because putting more traffic on the lower road increases both the number of users and the latency paid by each user.</p>
 
-      <p>The project approximates this picture with <em>N</em> indivisible agents and normalized load <em>k/N</em>. The continuum values above are not presented as measured finite-population results.</p>
+        <h3>Then find the social optimum</h3>
+        <div class="math-display" aria-label="The derivative of social cost is negative one plus two x. Setting it to zero gives x star equal to one half and social cost equal to three quarters">
+          \[
+          \begin{aligned}
+          SC'(x)&=-1+2x=0
+          &&\Longrightarrow& x^*&=\frac12,\\[2pt]
+          SC(x^*)&=1-\frac12+\left(\frac12\right)^2
+          &&=& \frac34.
+          \end{aligned}
+          \]
+        </div>
+        <p>A planner minimizing total delay would split the traffic evenly. Half uses each road, and total social cost is <span class="math" aria-label="three quarters">\(3/4\)</span>.</p>
 
-      <h3>Costs, equilibrium, and potential</h3>
-      <p>Let <em>a</em> be the complete route profile. The load <em>n<sub>e</sub>(a)</em> counts agents on edge <em>e</em>, and <em>c<sub>e</sub></em> gives that edge's latency at the current load.</p>
-      <div class="equation-block">
-        <p class="equation-label">Finite-game costs</p>
-        <math class="equation" display="block" aria-label="Player i cost equals the sum of edge latencies on player i's path. Social cost equals the sum of all player costs.">
-          <semantics>
-            <mtable columnalign="left">
-              <mtr><mtd><msub><mi>C</mi><mi>i</mi></msub><mo>(</mo><mi>a</mi><mo>)</mo><mo>=</mo><msub><mo>∑</mo><mrow><mi>e</mi><mo>∈</mo><msub><mi>a</mi><mi>i</mi></msub></mrow></msub><msub><mi>c</mi><mi>e</mi></msub><mo>(</mo><msub><mi>n</mi><mi>e</mi></msub><mo>(</mo><mi>a</mi><mo>)</mo><mo>)</mo></mtd></mtr>
-              <mtr><mtd><mi>SC</mi><mo>(</mo><mi>a</mi><mo>)</mo><mo>=</mo><msub><mo>∑</mo><mi>i</mi></msub><msub><mi>C</mi><mi>i</mi></msub><mo>(</mo><mi>a</mi><mo>)</mo></mtd></mtr>
-            </mtable>
-            <annotation encoding="application/x-tex">C_i(a)=\sum_{e\in a_i}c_e(n_e(a)); SC(a)=\sum_i C_i(a)</annotation>
-          </semantics>
-        </math>
-        <p><em>C<sub>i</sub></em> is one agent's delay. <em>SC</em> is true social latency, the sum of delay across all agents.</p>
-      </div>
+        <h3>Finally compare the equilibrium</h3>
+        <p>Suppose everyone uses the congestion road, so <span class="math" aria-label="x equals one">\(x=1\)</span>. That road now costs 1. A driver switching alone to the constant road would also pay 1, so no individual can strictly improve. The profile is an equilibrium even though its total cost is 1.</p>
+        <div class="math-display" aria-label="Price of anarchy equals worst equilibrium social cost divided by optimal social cost, which is one divided by three quarters, or four thirds">
+          \[
+          \operatorname{PoA}
+          =\frac{SC(\text{worst equilibrium})}{SC(\text{social optimum})}
+          =\frac{1}{3/4}
+          =\frac43.
+          \]
+        </div>
+        <p>The equilibrium ignores the congestion externality: a driver considers personal travel time, but not the extra delay that joining the road imposes on all of its other users.</p>
 
-      <p>A <strong>pure Nash equilibrium</strong> is a route profile where no agent can lower its own cost by switching routes while everyone else stays put. <strong>Exploitability</strong> is the largest cost reduction still available through one such unilateral switch. Zero exploitability identifies a pure equilibrium under the active private costs.</p>
-      <p>Why does strict best response eventually stop? Rosenthal's potential assigns one number to every route profile.</p>
-      <div class="equation-block">
-        <p class="equation-label">Rosenthal potential</p>
-        <math class="equation" display="block" aria-label="Phi of a equals the sum over edges and loads from one through the current edge load of edge cost at that load">
-          <semantics>
-            <mrow><mi>Φ</mi><mo>(</mo><mi>a</mi><mo>)</mo><mo>=</mo><msub><mo>∑</mo><mi>e</mi></msub><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mrow><msub><mi>n</mi><mi>e</mi></msub><mo>(</mo><mi>a</mi><mo>)</mo></mrow></munderover><msub><mi>c</mi><mi>e</mi></msub><mo>(</mo><mi>k</mi><mo>)</mo></mrow>
-            <annotation encoding="application/x-tex">\Phi(a)=\sum_e\sum_{k=1}^{n_e(a)}c_e(k)</annotation>
-          </semantics>
-        </math>
-        <p>Every strict best-response move reduces this potential. A finite game cannot descend forever, so asynchronous strict best response stops. It may stop at an inefficient local minimum.</p>
-      </div>
+        <aside class="distinction" aria-labelledby="continuum-atomic-title">
+          <p class="distinction-label" id="continuum-atomic-title">Continuum illustration versus checked experiments</p>
+          <p>The derivation above uses divisible unit traffic. The experiments use <span class="math" aria-label="N">\(N\)</span> indivisible, atomic agents. In the finite Pigou benchmark, an integer load <span class="math" aria-label="k">\(k\)</span> is evaluated at normalized load <span class="math" aria-label="k over N">\(k/N\)</span>. Exact finite outcomes are computed separately; the continuum calculation is not a learning result.</p>
+        </aside>
+      </section>
 
-      <h3>Four ways agents learn</h3>
-      <ul class="definition-list">
-        <li><strong>Best response.</strong> One agent observes the current routes and switches only when another route has lower current cost.</li>
-        <li><strong>Fictitious play.</strong> Each agent tracks how often opponents chose routes, then responds to those empirical patterns using the game model.</li>
-        <li><strong>Hedge.</strong> Each agent keeps a probability for every route and gradually reduces the weight of routes that would have been expensive.</li>
-        <li><strong>Independent Q-learning.</strong> Each agent learns only from the cost it actually experiences, without receiving every counterfactual route cost.</li>
-      </ul>
-      <p>These methods receive different information. Best response and Hedge see exact counterfactual costs, fictitious play uses modeled beliefs, and Q-learning uses experienced feedback. The site does not imply that every method converges to a pure equilibrium.</p>
+      <section id="finite-game" class="chapter reading-column" aria-labelledby="finite-game-title">
+        <p class="chapter-kicker">Chapter 3</p>
+        <h2 id="finite-game-title">The finite atomic congestion game</h2>
+        <p>Now replace divisible traffic with a finite population. Let <span class="math" aria-label="G equals V comma E">\(G=(V,E)\)</span> be a directed network. Agents are indexed by <span class="math" aria-label="i equals one through N">\(i=1,\ldots,N\)</span>. Each agent <span class="math" aria-label="i">\(i\)</span> has a finite route set <span class="math" aria-label="A sub i">\(A_i\)</span> and chooses one route <span class="math" aria-label="a sub i">\(a_i\in A_i\)</span>.</p>
+        <p>The complete action profile is <span class="math" aria-label="a equals a one through a N">\(a=(a_1,\ldots,a_N)\)</span>. The integer load on edge <span class="math" aria-label="e">\(e\)</span> counts how many selected routes contain it:</p>
+        <div class="math-display" aria-label="n sub e of a equals the number of agents i such that e belongs to a sub i">
+          \[
+          n_e(a)=\left|\{i:e\in a_i\}\right|.
+          \]
+        </div>
+        <p>Each edge has a latency function <span class="math" aria-label="c sub e of k">\(c_e(k)\)</span>. The true route latency experienced by agent <span class="math" aria-label="i">\(i\)</span> is the sum across that route:</p>
+        <div class="math-display" aria-label="C sub i of a equals the sum over edges e in route a sub i of c sub e at load n sub e of a">
+          \[
+          C_i(a)=\sum_{e\in a_i}c_e\!\left(n_e(a)\right).
+          \]
+        </div>
+        <p>Lower cost is better. This is a latency, not a utility or reward. The social metric adds true delay across all agents:</p>
+        <div class="math-display" aria-label="Social cost equals the sum of individual costs and equivalently the sum over edges of load times latency">
+          \[
+          SC(a)
+          =\sum_{i=1}^{N}C_i(a)
+          =\sum_{e\in E}n_e(a)c_e\!\left(n_e(a)\right).
+          \]
+        </div>
+        <p>The edge-based expression says the same thing in another order: if <span class="math" aria-label="n sub e">\(n_e\)</span> agents use an edge and each pays its latency, that edge contributes its latency once for every user.</p>
 
-      <h3>Changing incentives with tolls</h3>
-      <p>When an agent enters a crowded edge, that agent increases the delay experienced by people already there. An untolled player considers only personal delay. A marginal-externality toll charges for part of the delay imposed on others.</p>
-      <div class="equation-block">
-        <p class="equation-label">Discrete marginal-externality toll</p>
-        <math class="equation" display="block" aria-label="Tau e of k equals k minus one times the difference between edge latency at k and at k minus one">
-          <semantics>
-            <mrow><msub><mi>τ</mi><mi>e</mi></msub><mo>(</mo><mi>k</mi><mo>)</mo><mo>=</mo><mo>(</mo><mi>k</mi><mo>-</mo><mn>1</mn><mo>)</mo><mo>[</mo><msub><mi>c</mi><mi>e</mi></msub><mo>(</mo><mi>k</mi><mo>)</mo><mo>-</mo><msub><mi>c</mi><mi>e</mi></msub><mo>(</mo><mi>k</mi><mo>-</mo><mn>1</mn><mo>)</mo><mo>]</mo></mrow>
-            <annotation encoding="application/x-tex">\tau_e(k)=(k-1)[c_e(k)-c_e(k-1)]</annotation>
-          </semantics>
-        </math>
-        <p>Here <em>k</em> is the load including the entering agent. The bracket is the extra latency created by that last unit of load. The factor <em>k</em> minus 1 counts the other users affected.</p>
-      </div>
-      <p>Tolls change private incentives, but payments are transfers. Toll revenue is not added to true social latency. This toll makes a unilateral change in private generalized cost match the change in social latency. It does not guarantee that every local minimum is globally optimal.</p>
+        <dl class="term-list compact-terms">
+          <div><dt>True latency, <span class="math" aria-label="C sub i">\(C_i\)</span></dt><dd>Time-like cost experienced by one agent.</dd></div>
+          <div><dt>Social latency, <span class="math" aria-label="S C">\(SC\)</span></dt><dd>The sum of true latency across agents. This is the welfare metric minimized by the project.</dd></div>
+          <div><dt>Generalized private cost, <span class="math" aria-label="G sub i">\(G_i\)</span></dt><dd>True latency plus any toll payment. This is what an agent minimizes when tolls are active.</dd></div>
+        </dl>
 
-      <h3>Braess's harmful shortcut</h3>
-      <p>Braess's paradox is a network where adding a seemingly helpful shortcut causes self-interested agents to choose routes that make everyone slower. The interactive Braess setting includes the central edge. The exact results below compare that network with the edge removed and with marginal tolls active.</p>
-      <a class="braess-thumbnail" href="#interactive-title" data-network-preset="braess">
-        <svg viewBox="0 0 260 150" role="img" aria-labelledby="braess-thumb-title braess-thumb-description">
-          <title id="braess-thumb-title">Braess network thumbnail</title>
-          <desc id="braess-thumb-description">Source S connects through intermediate nodes V and W to destination T. A red central shortcut connects V to W.</desc>
-          <path d="M30 75 L105 25 L230 75 M30 75 L105 125 L230 75" class="braess-thumb-edge"></path>
-          <path d="M105 25 L105 125" class="braess-thumb-edge shortcut"></path>
-          <circle cx="30" cy="75" r="14" class="braess-thumb-node"></circle>
-          <circle cx="105" cy="25" r="14" class="braess-thumb-node"></circle>
-          <circle cx="105" cy="125" r="14" class="braess-thumb-node"></circle>
-          <circle cx="230" cy="75" r="14" class="braess-thumb-node"></circle>
-          <text x="30" y="80" class="braess-thumb-label">S</text>
-          <text x="105" y="30" class="braess-thumb-label">V</text>
-          <text x="105" y="130" class="braess-thumb-label">W</text>
-          <text x="230" y="80" class="braess-thumb-label">T</text>
-          <text x="118" y="80" class="braess-thumb-shortcut-label">shortcut</text>
-        </svg>
-        <span>Open the checked Braess replay</span>
-      </a>
-    </section>
+        <aside class="distinction" aria-labelledby="accounting-title">
+          <p class="distinction-label" id="accounting-title">Private incentives versus social accounting</p>
+          <p>Toll revenue is a transfer, not extra time lost in the network. Tolls can enter an agent's generalized private cost without being added to true social latency. The implementation records latency, toll payment, generalized cost, and revenue separately.</p>
+        </aside>
+      </section>
 
-    <section class="interactive-section" aria-labelledby="interactive-title">
-      <div class="reading-column section-intro">
-        <p class="section-heading">Interactive experiment</p>
-        <h2 id="interactive-title">Replay checked route choices</h2>
-        <p>Replay one representative seed from the checked 20-seed suite. The browser does not run a learning algorithm. It reads generated action profiles, edge loads, latency, and deviation metrics from the repository.</p>
-      </div>
+      <section id="equilibrium" class="chapter reading-column" aria-labelledby="equilibrium-title">
+        <p class="chapter-kicker">Chapter 4</p>
+        <h2 id="equilibrium-title">Equilibrium, exploitability, and efficiency</h2>
+        <p>A pure Nash equilibrium is a route profile where no single agent can lower its own cost by changing routes while all opponents remain fixed. In an untolled game:</p>
+        <div class="math-display" aria-label="C sub i of a is at most C sub i of a prime sub i comma a minus i for every agent and alternative route">
+          \[
+          C_i(a)\le C_i(a_i',a_{-i})
+          \qquad
+          \text{for every }i\text{ and }a_i'\in A_i.
+          \]
+        </div>
+        <p>When tolls are active, the project applies the same condition to generalized cost <span class="math" aria-label="G sub i equals C sub i plus T sub i">\(G_i=C_i+T_i\)</span>. The phrase <em>equilibrium under tolls</em> therefore refers to the changed private incentives, while welfare is still evaluated with true social latency.</p>
 
-      <div class="interactive-shell">
-        <form class="experiment-controls" aria-label="Congestion replay controls">
-          <fieldset class="control-grid">
-            <legend class="sr-only">Experiment settings</legend>
-            <label class="control-group" for="network-control">
-              <span>Example</span>
-              <select id="network-control" disabled>
-                <option value="pigou">Pigou: two competing roads</option>
-                <option value="braess">Braess: the harmful shortcut</option>
-                <option value="parallel_links">Parallel links: load balancing</option>
-                <option value="grid">Grid: several route classes</option>
-              </select>
-            </label>
-            <label class="control-group" for="algorithm-control">
-              <span>Learning rule</span>
-              <select id="algorithm-control" disabled>
-                <option value="best_response">Best response</option>
-                <option value="fictitious_play">Fictitious play</option>
-                <option value="hedge">Hedge</option>
-                <option value="independent_q">Q-learning</option>
-              </select>
-            </label>
-            <label class="control-group" for="toll-control">
-              <span>Incentives</span>
-              <select id="toll-control" disabled>
-                <option value="false">No tolls</option>
-                <option value="true">Marginal-externality tolls</option>
-              </select>
-            </label>
-          </fieldset>
+        <h3>How far is a profile from equilibrium?</h3>
+        <p>The implementation reports the largest unilateral saving still available. Under the active private cost:</p>
+        <div class="math-display" aria-label="Exploitability epsilon of a equals the maximum over agents of generalized cost at a minus the minimum generalized cost over unilateral alternative routes">
+          \[
+          \varepsilon(a)
+          =\max_i\left[
+            G_i(a)-\min_{a_i'\in A_i}G_i(a_i',a_{-i})
+          \right].
+          \]
+        </div>
+        <p>If <span class="math" aria-label="epsilon of a equals zero">\(\varepsilon(a)=0\)</span>, nobody has a profitable unilateral deviation. A small positive value means the profile is approximately stable under the active perceived costs.</p>
+
+        <aside class="distinction" aria-labelledby="stability-welfare-title">
+          <p class="distinction-label" id="stability-welfare-title">Equilibrium is not the same as optimum</p>
+          <p>Exploitability asks whether one person wants to move. Social latency asks whether the group could be better off. A stable profile can be inefficient; a social optimum can fail to be an equilibrium; and one finite game can have several equilibria with different welfare.</p>
+        </aside>
+
+        <p>Only after defining both objects do welfare ratios make sense. Let <span class="math" aria-label="mathcal E">\(\mathcal E\)</span> be the pure-equilibrium set and let <span class="math" aria-label="S C star">\(SC^*=\min_a SC(a)\)</span>. The exact project definitions are:</p>
+        <div class="math-display" aria-label="Price of anarchy is worst pure equilibrium social cost over optimal social cost; price of stability is best pure equilibrium social cost over optimal social cost">
+          \[
+          \operatorname{PoA}
+          =\frac{\max_{a\in\mathcal E}SC(a)}{SC^*},
+          \qquad
+          \operatorname{PoS}
+          =\frac{\min_{a\in\mathcal E}SC(a)}{SC^*}.
+          \]
+        </div>
+        <p>Price of Anarchy measures the worst pure equilibrium. Price of Stability measures the best one. Exact analysis either enumerates every labelled profile below a declared threshold or exactly collapses homogeneous agents into action-load states. A threshold refusal is never relabelled as an exact result.</p>
+      </section>
+
+      <section id="potential" class="chapter reading-column" aria-labelledby="potential-title">
+        <p class="chapter-kicker">Chapter 5</p>
+        <h2 id="potential-title">Why strict best response stops</h2>
+        <p>Tracking every player's incentives at once is difficult. Rosenthal's potential compresses all of those interactions into one scalar whose change exactly matches the moving player's cost change.</p>
+        <div class="math-display" aria-label="Phi of a equals the sum over edges and loads from one to the current edge load of edge latency">
+          \[
+          \Phi(a)
+          =\sum_{e\in E}\sum_{k=1}^{n_e(a)}c_e(k).
+          \]
+        </div>
+        <p>The inner sum adds the first user's edge cost, then the second user's, continuing through the current load. If agent <span class="math" aria-label="i">\(i\)</span> changes routes unilaterally, shared edges cancel and the remaining terms give the exact-potential identity:</p>
+        <div class="math-display" aria-label="The change in player i cost under a unilateral route change equals the change in Rosenthal potential">
+          \[
+          C_i(a_i',a_{-i})-C_i(a)
+          =\Phi(a_i',a_{-i})-\Phi(a).
+          \]
+        </div>
+        <p>A strict better-response move makes the left side negative, so it also strictly decreases <span class="math" aria-label="Phi">\(\Phi\)</span>. There are finitely many pure profiles. The game cannot make infinitely many strict improvements.</p>
+
+        <figure class="potential-path" aria-labelledby="potential-path-title">
+          <figcaption id="potential-path-title">Schematic potential descent, not generated experiment data</figcaption>
+          <div>
+            <span>Initial profile</span><i aria-hidden="true"></i>
+            <span>Strict improvement</span><i aria-hidden="true"></i>
+            <span>Lower potential</span><i aria-hidden="true"></i>
+            <span>Local minimum</span>
+          </div>
+        </figure>
+        <p>The endpoint is a local minimum of the potential and therefore a pure equilibrium. It need not minimize social latency. Initialization and update order can lead strict best response into different equilibrium basins.</p>
+      </section>
+
+      <section id="learning-rules" class="chapter reading-column" aria-labelledby="learning-rules-title">
+        <p class="chapter-kicker">Chapter 6</p>
+        <h2 id="learning-rules-title">Four learning rules, four information models</h2>
+        <p>A learning rule is not just an update equation. It specifies what an agent gets to observe. The comparisons below use the implementation's generalized private cost <span class="math" aria-label="G sub i">\(G_i\)</span>, which reduces to true latency when tolls are absent.</p>
+
+        <div class="method-section" id="best-response-method">
+          <p class="method-number">01 / exact current counterfactuals</p>
+          <h3>Asynchronous best response</h3>
+          <p>One scheduled agent updates at a time. It evaluates every route against the current actions of all opponents, chooses a minimum-cost route, and moves only if the improvement exceeds the numerical tolerance.</p>
+          <div class="math-display compact" aria-label="Agent i sub t chooses an arg minimum generalized cost route and moves only under a strict improvement">
+            \[
+            r_t^*\in\arg\min_{r\in A_{i_t}}G_{i_t}(r,a_{-i_t}^t),
+            \qquad
+            a_{i_t}^{t+1}=
+            \begin{cases}
+            r_t^*,&G_{i_t}(r_t^*,a_{-i_t}^t)<G_{i_t}(a^t)-\delta,\\
+            a_{i_t}^t,&\text{otherwise.}
+            \end{cases}
+            \]
+          </div>
+          <p>The checked suite uses a seeded random schedule, seeded tie-breaking, and <span class="math" aria-label="delta equals ten to the negative nine">\(\delta=10^{-9}\)</span>. Potential descent applies to strict moves; the code checks the full profile for pure Nash after every attempted update.</p>
+        </div>
+
+        <div class="method-section" id="fictitious-play-method">
+          <p class="method-number">02 / empirical beliefs plus the game model</p>
+          <h3>Fictitious play</h3>
+          <p>Each agent counts how often every opponent has chosen each action. The displayed initial profile seeds those counts. Before learner round <span class="math" aria-label="t">\(t\)</span>, opponent <span class="math" aria-label="j">\(j\)</span>'s empirical probability for route <span class="math" aria-label="s">\(s\)</span> is:</p>
+          <div class="math-display compact" aria-label="q sub j s at t equals the initial action indicator plus past action indicators divided by t">
+            \[
+            q_{j,s}^{t}
+            =\frac{\mathbf 1\{a_j^0=s\}+\sum_{u=1}^{t-1}\mathbf 1\{a_j^u=s\}}{t}.
+            \]
+          </div>
+          <p>For candidate edge <span class="math" aria-label="e">\(e\)</span>, those route frequencies imply an edge-use probability for every opponent. The code treats opponent marginals as independent, computes the resulting Poisson-binomial distribution of other users exactly, and integrates generalized edge cost over that distribution:</p>
+          <div class="math-display compact" aria-label="Expected route generalized cost equals a sum over route edges and other-user counts of their probability times generalized edge cost at m plus one">
+            \[
+            \widehat G_{i,r}^{t}
+            =\sum_{e\in r}\sum_{m=0}^{N-1}
+            \Pr(K_{-i,e}^{t}=m)\,
+            \underbrace{\bigl[c_e(m+1)+\tau_e(m+1)\bigr]}_{\text{agent }i\text{ is the }+1}.
+            \]
+          </div>
+          <p>All agents choose seeded argmins simultaneously and then update their counts. The expectation is exact under the product-belief assumption, but that assumption discards empirical correlation among opponents.</p>
+        </div>
+
+        <div class="method-section" id="hedge-method">
+          <p class="method-number">03 / a full counterfactual cost vector</p>
+          <h3>Hedge</h3>
+          <p>Hedge keeps a log weight for every route. At round <span class="math" aria-label="t">\(t\)</span>, softmax turns those weights into a sampling distribution. After the joint action is observed, the learner evaluates what every one of its routes would have cost against the realized opponents.</p>
+          <p>The implementation normalizes route costs by a finite population-load bound:</p>
+          <div class="math-display compact" aria-label="B sub i equals the maximum over routes of the sum over route edges of generalized edge cost at population N">
+            \[
+            B_i=\max_{r\in A_i}\sum_{e\in r}\bigl[c_e(N)+\tau_e(N)\bigr].
+            \]
+          </div>
+          <div class="math-display compact" aria-label="Hedge probability is softmax of log weights, and the next log weight subtracts eta times normalized counterfactual generalized cost">
+            \[
+            p_{i,r}^{t}=\frac{\exp(L_{i,r}^{t})}{\sum_s\exp(L_{i,s}^{t})},
+            \qquad
+            L_{i,r}^{t+1}
+            =L_{i,r}^{t}-\eta_t\frac{G_i(r,a_{-i}^t)}{B_i}.
+            \]
+          </div>
+          <p>For the full suite, <span class="math" aria-label="eta sub t equals zero point five five over square root t">\(\eta_t=0.55/\sqrt t\)</span>. There is no separate exploration mixture. The code shifts all log weights by the same maximum only to prevent numerical drift; that translation does not change the probabilities.</p>
+        </div>
+
+        <div class="method-section" id="q-method">
+          <p class="method-number">04 / experienced cost only</p>
+          <h3>Stateless independent Q-learning</h3>
+          <p>This is a singleton-state route-selection learner, not a general Markov decision process. Each agent samples an epsilon-greedy route, observes reward equal to negative experienced generalized cost, and updates only the chosen route:</p>
+          <div class="math-display compact" aria-label="Q of the chosen action at t plus one equals its old value plus alpha t times negative generalized cost minus its old value">
+            \[
+            Q_{i,a_i^t}^{t+1}
+            =Q_{i,a_i^t}^{t}
+            +\alpha_t\left[-G_i(a^t)-Q_{i,a_i^t}^{t}\right].
+            \]
+          </div>
+          <p>Unchosen routes do not update. In the full suite:</p>
+          <div class="math-display compact" aria-label="Initial Q equals zero, alpha t equals zero point two eight over square root t, and epsilon t is the maximum of zero point zero one and zero point two five over square root t">
+            \[
+            Q_{i,r}^{0}=0,
+            \qquad
+            \alpha_t=\frac{0.28}{\sqrt t},
+            \qquad
+            \epsilon_t=\max\!\left\{0.01,\frac{0.25}{\sqrt t}\right\}.
+            \]
+          </div>
+          <p>Every route receives exploration mass <span class="math" aria-label="epsilon t over size of A i">\(\epsilon_t/|A_i|\)</span>; the first maximizing route receives the remaining mass when Q-values tie. There is no discount factor, next-state bootstrap, or hidden counterfactual update. Exact regret diagnostics are computed afterward and never fed back to the learner. Because every opponent is learning too, each learner faces a nonstationary environment.</p>
+        </div>
+
+        <div class="table-wrap method-table-wrap">
+          <table class="method-table">
+            <caption>What each update can see, and what its output does not prove</caption>
+            <thead><tr><th>Method</th><th>Update pattern</th><th>Information observed</th><th>Model knowledge</th><th>Associated object</th><th>Do not infer</th></tr></thead>
+            <tbody>
+              <tr><th>Best response</th><td>One selected agent</td><td>All current unilateral costs</td><td>Full game</td><td>Exact-potential descent under strict moves</td><td>Social optimality or unique selection</td></tr>
+              <tr><th>Fictitious play</th><td>Simultaneous</td><td>Opponent action frequencies</td><td>Full game</td><td>Best replies to product empirical beliefs</td><td>Correlated beliefs or general pure-Nash convergence</td></tr>
+              <tr><th>Hedge</th><td>Simultaneous sampling</td><td>Full counterfactual cost vector</td><td>Costs for all own routes</td><td>External regret and empirical CCE</td><td>Final-profile equilibrium</td></tr>
+              <tr><th>Independent Q</th><td>Simultaneous sampling</td><td>Chosen-route reward only</td><td>No counterfactual model in learning</td><td>Experienced-feedback value estimates</td><td>Single-agent Q-learning theorem in this changing game</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="regret" class="chapter reading-column" aria-labelledby="regret-title">
+        <p class="chapter-kicker">Chapter 7</p>
+        <h2 id="regret-title">Regret is not the same as a final equilibrium</h2>
+        <p>External regret evaluates an entire time sequence. For agent <span class="math" aria-label="i">\(i\)</span>, it compares realized cumulative generalized cost with the cost of the best single route that could have been used in every round, in hindsight:</p>
+        <div class="math-display" aria-label="External regret equals realized cumulative generalized cost minus the minimum cumulative generalized cost of one fixed route in hindsight">
+          \[
+          R_i(T)
+          =\sum_{t=1}^{T}G_i(a^t)
+          -\min_{r\in A_i}\sum_{t=1}^{T}G_i(r,a_{-i}^t).
+          \]
+        </div>
+        <p>The comparator does not switch routes opportunistically. It asks whether one fixed route would have been better across the full history. Average regret is <span class="math" aria-label="R sub i of T over T">\(R_i(T)/T\)</span>.</p>
+
+        <figure class="time-average-figure" aria-labelledby="time-average-title">
+          <figcaption id="time-average-title">One final profile is a snapshot; an empirical distribution counts the whole sequence</figcaption>
+          <div class="sequence-row" aria-label="Schematic route sequence A, B, A, B, A, B">
+            <span>A</span><span>B</span><span>A</span><span>B</span><span>A</span><span class="final">B<small>final</small></span>
+          </div>
+          <div class="sequence-summary"><span>Final route: B</span><span>Time average: 3 A, 3 B</span></div>
+        </figure>
+
+        <p>The empirical distribution <span class="math" aria-label="mu sub T">\(\mu_T\)</span> puts mass <span class="math" aria-label="one over T">\(1/T\)</span> on every observed joint profile, counting repeats. In this cost convention, the project's empirical coarse-correlated-equilibrium deviation gap is exactly the largest average external regret:</p>
+        <div class="math-display" aria-label="Empirical coarse correlated equilibrium gap equals the maximum over agents of average external regret">
+          \[
+          \varepsilon_{\mathrm{CCE}}(\mu_T)
+          =\max_i\frac{R_i(T)}{T}.
+          \]
+        </div>
+        <p>Low external regret therefore supports an approximate empirical CCE statement about the time-average joint distribution. It does not prove that the last pure profile has stopped changing, that the last profile is Nash, or that either object is socially optimal.</p>
+
+        <aside class="distinction" aria-labelledby="iterate-average-title">
+          <p class="distinction-label" id="iterate-average-title">Final profile versus time-average distribution</p>
+          <p>Exploitability evaluates one current route profile. Regret evaluates all learner-generated rounds. The replay labels these separately. Its field called maximum average external regret is <span class="math" aria-label="maximum over i R i of t over t">\(\max_i R_i(t)/t\)</span>, not a mean across agents.</p>
+        </aside>
+      </section>
+
+      <section id="tolls" class="chapter reading-column" aria-labelledby="tolls-title">
+        <p class="chapter-kicker">Chapter 8</p>
+        <h2 id="tolls-title">Correcting the externality with tolls</h2>
+        <p>A driver considering a crowded edge sees personal latency. The driver does not automatically account for the extra delay imposed on the people already using that edge. The project adds a discrete marginal-externality toll at load <span class="math" aria-label="k">\(k\)</span>:</p>
+        <div class="math-display" aria-label="Tau sub e of k equals k minus one times the change in latency from load k minus one to load k">
+          \[
+          \tau_e(k)
+          =(k-1)\left[c_e(k)-c_e(k-1)\right].
+          \]
+        </div>
+        <dl class="factor-list">
+          <div><dt><span class="math" aria-label="k">\(k\)</span></dt><dd>Includes the entering agent.</dd></div>
+          <div><dt><span class="math" aria-label="c e of k minus c e of k minus one">\(c_e(k)-c_e(k-1)\)</span></dt><dd>The latency increase caused by the final unit of load.</dd></div>
+          <div><dt><span class="math" aria-label="k minus one">\(k-1\)</span></dt><dd>The other users who experience that increase.</dd></div>
+        </dl>
+
+        <p>Agent <span class="math" aria-label="i">\(i\)</span>'s toll payment and generalized private cost are:</p>
+        <div class="math-display" aria-label="T sub i is the sum of edge tolls and G sub i equals true latency plus toll payment">
+          \[
+          T_i(a)=\sum_{e\in a_i}\tau_e\!\left(n_e(a)\right),
+          \qquad
+          G_i(a)=C_i(a)+T_i(a).
+          \]
+        </div>
+
+        <div class="incentive-comparison" aria-label="Private edge cost before and after tolling">
+          <div><p>Before toll</p><strong>own latency</strong><span>The external delay is invisible to the route choice.</span></div>
+          <div><p>After toll</p><strong>own latency + imposed delay</strong><span>The private comparison reflects the edge's discrete social increment.</span></div>
+        </div>
+
+        <p>The perceived edge cost telescopes:</p>
+        <div class="math-display" aria-label="Latency plus toll equals k times latency at k minus k minus one times latency at k minus one">
+          \[
+          c_e(k)+\tau_e(k)
+          =kc_e(k)-(k-1)c_e(k-1).
+          \]
+        </div>
+        <p>Summing these increments makes true social latency the exact potential of the tolled game. For every unilateral route change:</p>
+        <div class="math-display" aria-label="The change in generalized private cost equals the change in true social latency">
+          \[
+          G_i(a_i',a_{-i})-G_i(a)
+          =SC(a_i',a_{-i})-SC(a).
+          \]
+        </div>
+        <p>Tolls alter behavior by changing private incentives. Payments remain transfers, so they are excluded from <span class="math" aria-label="S C">\(SC\)</span>. Alignment is local: the toll makes unilateral incentives match changes in social latency, but a local minimum can still fail to be the global optimum.</p>
+
+        <aside class="distinction" aria-labelledby="toll-transfer-title">
+          <p class="distinction-label" id="toll-transfer-title">Toll payment versus true social latency</p>
+          <p>The site never reports latency plus revenue as welfare loss. In a tolled replay, exploitability uses generalized private cost, while the social-cost chart continues to show true latency alone.</p>
+        </aside>
+      </section>
+
+      <section id="braess" class="chapter reading-column" aria-labelledby="braess-title">
+        <p class="chapter-kicker">Chapter 9</p>
+        <h2 id="braess-title">Braess's paradox: when a shortcut hurts</h2>
+        <p>Imagine two routes from <span class="math" aria-label="s">\(s\)</span> to <span class="math" aria-label="t">\(t\)</span>. Each combines one congestion-dependent edge with one constant edge. A planner then adds a zero-cost shortcut from <span class="math" aria-label="v">\(v\)</span> to <span class="math" aria-label="w">\(w\)</span>. More choice seems certain to help.</p>
+
+        <figure class="concept-figure braess-concept">
+          <svg viewBox="0 0 640 330" role="img" aria-labelledby="braess-diagram-title braess-diagram-desc">
+            <title id="braess-diagram-title">Braess network with a central shortcut</title>
+            <desc id="braess-diagram-desc">Source s connects to upper node v and lower node w, which connect to destination t. A red zero-cost edge points from v to w.</desc>
+            <path class="concept-road" d="M82 165 L270 58 L558 165"></path>
+            <path class="concept-road" d="M82 165 L270 272 L558 165"></path>
+            <path class="concept-road accent shortcut" d="M270 76 L270 254"></path>
+            <circle class="concept-node" cx="82" cy="165" r="19"></circle>
+            <circle class="concept-node" cx="270" cy="58" r="19"></circle>
+            <circle class="concept-node" cx="270" cy="272" r="19"></circle>
+            <circle class="concept-node" cx="558" cy="165" r="19"></circle>
+            <text class="concept-node-text" x="82" y="171">s</text>
+            <text class="concept-node-text" x="270" y="64">v</text>
+            <text class="concept-node-text" x="270" y="278">w</text>
+            <text class="concept-node-text" x="558" y="171">t</text>
+            <text class="concept-edge-text" x="165" y="87">x</text>
+            <text class="concept-edge-text" x="420" y="87">1</text>
+            <text class="concept-edge-text" x="165" y="259">1</text>
+            <text class="concept-edge-text" x="420" y="259">x</text>
+            <text class="concept-edge-text accent" x="290" y="170">0 shortcut</text>
+          </svg>
+          <figcaption>The public benchmark evaluates the two <span class="math" aria-label="x">\(x\)</span> edges at normalized finite load <span class="math" aria-label="k over N">\(k/N\)</span>. The central edge is directed from <span class="math" aria-label="v">\(v\)</span> to <span class="math" aria-label="w">\(w\)</span>.</figcaption>
+        </figure>
+
+        <ol class="braess-steps">
+          <li><strong>Without the shortcut,</strong> traffic balances between an upper and lower route.</li>
+          <li><strong>With the shortcut,</strong> the zigzag route combines the two edges that look cheap before everyone piles onto them.</li>
+          <li><strong>Self-interested choices reinforce one another,</strong> raising the loads on exactly those congestion-dependent edges.</li>
+          <li><strong>The new equilibrium can be worse for everyone,</strong> so removing capacity can improve equilibrium performance.</li>
+        </ol>
+
+        <aside class="distinction" aria-labelledby="braess-exact-title">
+          <p class="distinction-label" id="braess-exact-title">Exact finite comparison</p>
+          <p id="braess-exact-summary">The checked finite benchmark compares the central-edge network, the network with that edge removed, and the central-edge network with marginal tolls. JavaScript loads the exact enumerated values from the generated artifact.</p>
+          <p><a href="#replay" data-network-preset="braess">Open the checked Braess replay</a></p>
+        </aside>
+      </section>
+
+      <section id="replay" class="chapter interactive-section" aria-labelledby="replay-title">
+        <div class="reading-column section-intro">
+          <p class="chapter-kicker">Chapter 10</p>
+          <h2 id="replay-title">A guided replay of checked experiments</h2>
+          <p>Choose a network, a learning rule, and an incentive condition. The browser does not rerun stochastic learning. It progressively enhances the checked static snapshot by replaying generated profiles, edge loads, and diagnostics from the repository.</p>
+        </div>
+
+        <div class="interactive-shell" data-static-condition="pigou:best_response:false" data-static-frame="0" data-static-profile="1,0,1,0,0,0,1,0,1,1" data-static-social-latency="7.5" data-static-exploitability="0.4" data-static-optimum="7.5">
+          <form class="experiment-controls" aria-label="Congestion replay controls">
+            <fieldset class="control-grid">
+              <legend class="sr-only">Experiment condition</legend>
+              <label class="control-group" for="network-control"><span>1. Network</span><select id="network-control" disabled><option>Pigou: two competing roads</option></select></label>
+              <label class="control-group" for="algorithm-control"><span>2. Learning rule</span><select id="algorithm-control" disabled><option>Asynchronous best response</option></select></label>
+              <label class="control-group" for="toll-control"><span>3. Incentives</span><select id="toll-control" disabled><option>No tolls</option></select></label>
+            </fieldset>
+          </form>
+
+          <div class="condition-brief" aria-live="polite">
+            <p class="condition-title" id="condition-title">Pigou · Asynchronous best response · No tolls</p>
+            <p id="setting-summary">Pigou has two routes: one constant and one load-dependent. Best response observes exact current unilateral costs and updates one selected agent. Without tolls, agents do not internalize delay imposed on others. Watch whether the profile becomes stable at the exact social optimum.</p>
+          </div>
+
+          <div id="simulation-status" class="status-message" role="status" aria-live="polite">
+            <span>The checked static initialization is visible now. Replay controls become available when the generated data loads.</span>
+          </div>
+          <noscript><p class="noscript-note">JavaScript is off. The checked Pigou initialization below remains complete; enable JavaScript to inspect all 32 replay conditions.</p></noscript>
+
+          <div class="replay-tabs" role="tablist" aria-label="Replay view">
+            <button id="network-tab" type="button" role="tab" aria-selected="true" aria-controls="network-panel" tabindex="0">Network state</button>
+            <button id="cost-tab" type="button" role="tab" aria-selected="false" aria-controls="cost-panel" tabindex="-1" disabled>Social cost</button>
+            <button id="learning-tab" type="button" role="tab" aria-selected="false" aria-controls="learning-panel" tabindex="-1" disabled>Stability and learning</button>
+          </div>
+
+          <section id="network-panel" class="replay-panel" role="tabpanel" aria-labelledby="network-tab">
+            <div class="network-layout">
+              <figure class="network-figure">
+                <svg id="network-view" viewBox="0 0 680 330" role="img" aria-labelledby="network-view-title network-view-description">
+                  <title id="network-view-title">Checked Pigou initialization</title>
+                  <desc id="network-view-description">Five agents use the constant route and five use the congestion route. True social latency is 7.5 and exploitability is 0.4.</desc>
+                  <path class="static-network-edge" d="M70 165 Q340 62 610 165"></path>
+                  <path class="static-network-edge accent" d="M70 165 Q340 268 610 165"></path>
+                  <circle class="static-network-node" cx="70" cy="165" r="18"></circle>
+                  <circle class="static-network-node" cx="610" cy="165" r="18"></circle>
+                  <text class="static-network-node-label" x="70" y="171">s</text>
+                  <text class="static-network-node-label" x="610" y="171">t</text>
+                  <g class="static-count-marker" transform="translate(340 70)"><rect x="-41" y="-15" width="82" height="30"></rect><text y="5">5 agents</text></g>
+                  <g class="static-count-marker accent" transform="translate(340 260)"><rect x="-41" y="-15" width="82" height="30"></rect><text y="5">5 agents</text></g>
+                </svg>
+                <div class="network-legend" aria-label="Network encoding">
+                  <span><i class="legend-stroke red weighted"></i>Width shows checked edge load</span>
+                  <span><i class="legend-stroke black thin"></i>Arrow shows edge direction</span>
+                </div>
+                <figcaption>Route-count markers and ribbon widths summarize the full load. Positions are schematic and have no geographic meaning.</figcaption>
+              </figure>
+
+              <aside class="edge-inspector" aria-labelledby="edge-inspector-title">
+                <p class="inspector-kicker">Selected edge</p>
+                <h3 id="edge-inspector-title">constant</h3>
+                <dl>
+                  <div><dt>Checked load</dt><dd id="edge-load-detail">5 of 10 agents</dd></div>
+                  <div><dt>Latency rule</dt><dd id="edge-latency-detail">1</dd></div>
+                  <div><dt>Toll</dt><dd id="edge-toll-detail">Not active</dd></div>
+                </dl>
+                <p id="edge-help">With JavaScript, click, tap, or focus any edge to inspect it. Every edge also appears in the accessible table.</p>
+                <details class="edge-table-details">
+                  <summary>All edge loads</summary>
+                  <div class="table-wrap"><table><thead><tr><th>Edge</th><th>Load</th><th>Latency</th><th>Toll state</th></tr></thead><tbody id="edge-table-body"><tr><th>constant</th><td>5</td><td>1</td><td>Not active</td></tr><tr><th>congestion</th><td>5</td><td>x</td><td>Not active</td></tr></tbody></table></div>
+                </details>
+              </aside>
+            </div>
+
+            <div class="route-state" aria-labelledby="route-state-title">
+              <p class="inspector-kicker" id="route-state-title">Route split</p>
+              <ul id="route-count-list"><li><span>Constant road</span><strong>5 agents · 50%</strong></li><li><span>Congestion road</span><strong>5 agents · 50%</strong></li></ul>
+            </div>
+          </section>
+
+          <section id="cost-panel" class="replay-panel" role="tabpanel" aria-labelledby="cost-tab" hidden>
+            <figure class="chart-figure">
+              <svg id="trajectory-chart" class="replay-chart" role="img" aria-labelledby="trajectory-chart-title trajectory-chart-description">
+                <title id="trajectory-chart-title">True social latency through time</title>
+                <desc id="trajectory-chart-description">The generated trajectory becomes available when JavaScript loads.</desc>
+              </svg>
+              <div class="chart-legend" id="cost-chart-legend" aria-label="Social cost chart legend">
+                <span><i class="legend-stroke red"></i>Representative checked seed</span>
+                <span><i class="legend-stroke black dashed"></i>Exact optimum</span>
+                <span><i class="legend-stroke gray dotted"></i>Exact worst equilibrium</span>
+              </div>
+              <figcaption>True social latency excludes toll transfers. Exact reference lines come from finite profile or symmetry-reduced enumeration.</figcaption>
+            </figure>
+          </section>
+
+          <section id="learning-panel" class="replay-panel" role="tabpanel" aria-labelledby="learning-tab" hidden>
+            <div class="chart-mode" role="group" aria-label="Learning chart metric">
+              <button id="route-share-mode" type="button" aria-pressed="true" disabled>Route shares</button>
+              <button id="deviation-mode" type="button" aria-pressed="false" disabled>Exploitability</button>
+            </div>
+            <figure class="chart-figure">
+              <svg id="learning-chart" class="replay-chart" role="img" aria-labelledby="learning-chart-title learning-chart-description">
+                <title id="learning-chart-title">Route shares through time</title>
+                <desc id="learning-chart-description">The generated route-share trajectory becomes available when JavaScript loads.</desc>
+              </svg>
+              <div class="chart-legend route-legend" id="learning-chart-legend" aria-label="Learning chart legend"></div>
+              <figcaption id="learning-chart-caption">Route shares summarize recorded pure profiles. Choose the stability metric to compare current-profile exploitability or, for Hedge, maximum average external regret.</figcaption>
+            </figure>
+          </section>
+
+          <div class="metric-summary" role="group" aria-label="Selected round metrics">
+            <div class="metric"><p class="metric-label">True social latency</p><p id="current-latency" class="metric-value">7.5</p></div>
+            <div class="metric"><p class="metric-label">Exact social optimum</p><p id="optimum-reference" class="metric-value">7.5</p></div>
+            <div class="metric"><p id="deviation-label" class="metric-label">Exploitability</p><p id="current-deviation" class="metric-value">0.4</p></div>
+          </div>
+
+          <p id="deviation-definition" class="metric-definition"><strong>Exploitability</strong> is the largest current generalized-cost reduction available through one unilateral route change.</p>
+          <p id="simulation-summary" class="state-summary" aria-live="polite">Initialization: 5 agents on the constant road and 5 on the congestion road. True social latency is 7.5, the exact optimum is 7.5, and exploitability is 0.4. This is the paired exogenous starting profile, not a learned outcome.</p>
 
           <div class="timeline-controls">
             <button id="play-control" type="button" disabled aria-label="Play replay" aria-pressed="false">Play</button>
             <button id="reset-control" type="button" disabled>Reset</button>
-            <label class="timeline-slider" for="round-control">
-              <span>Round</span>
-              <input id="round-control" type="range" min="0" max="80" value="0" step="1" disabled>
-              <output id="round-value" for="round-control">0</output>
-            </label>
+            <label class="timeline-slider" for="round-control"><span>Round</span><input id="round-control" type="range" min="0" max="80" value="0" step="1" disabled><output id="round-value" for="round-control">0</output></label>
           </div>
-        </form>
+          <p id="simulation-caption" class="source-note">Checked Pigou / best-response / untolled initialization for representative seed 11. JavaScript enables the full replay; it does not make new route decisions.</p>
+        </div>
+      </section>
 
-        <p class="setting-explanation">
-          <strong>What this setting means.</strong>
-          <span id="setting-summary">Pigou has two routes. One always costs 1. The other becomes slower as more agents use it. Best response updates one agent at a time using exact current route costs. With no tolls, an agent considers route latency but not the delay imposed on others.</span>
-        </p>
+      <section id="results" class="chapter reading-column" aria-labelledby="results-title">
+        <p class="chapter-kicker">Chapter 11</p>
+        <h2 id="results-title">What the checked experiments actually found</h2>
+        <p id="protocol-summary">The publication artifact contains finite synthetic benchmark games, paired deterministic seeds, four learning rules, toll and no-toll conditions, a fixed horizon, and exact references where feasible. JavaScript loads the checked counts and values below from generated data.</p>
 
-        <p id="simulation-status" class="source-note" role="status" aria-live="polite">The static Pigou view is useful without JavaScript. Checked replay controls become available when the local data file is read.</p>
-
-        <div class="replay-layout">
-          <figure class="network-figure">
-            <svg id="network-view" viewBox="0 0 720 450" role="img" aria-labelledby="network-view-title network-view-description">
-              <title id="network-view-title">Pigou congestion network</title>
-              <desc id="network-view-description">Two elevated roads connect a source to a destination. The lower road is emphasized in red.</desc>
-              <polygon class="network-plane" points="55,330 590,330 680,395 145,395"></polygon>
-              <path class="static-ribbon-shadow" d="M120 220 C260 105 470 105 610 220"></path>
-              <path class="static-ribbon" d="M120 210 C260 95 470 95 610 210"></path>
-              <path class="static-ribbon-shadow" d="M120 220 C260 325 470 325 610 220"></path>
-              <path class="static-ribbon emphasized" d="M120 210 C260 315 470 315 610 210"></path>
-              <circle class="static-node" cx="120" cy="210" r="20"></circle>
-              <circle class="static-node" cx="610" cy="210" r="20"></circle>
-              <text class="static-node-label" x="120" y="216">S</text>
-              <text class="static-node-label" x="610" y="216">T</text>
-              <text class="static-edge-label" x="365" y="104">cost 1</text>
-              <text class="static-edge-label" x="365" y="334">cost x</text>
-            </svg>
-            <ul class="visual-legend" aria-label="Network legend">
-              <li><span class="legend-line load"></span> Ribbon width shows checked edge load</li>
-              <li><span class="legend-dot"></span> Agent on its selected route</li>
-              <li><span class="legend-dot updated"></span> Selected updater at a recorded checkpoint</li>
-            </ul>
-            <figcaption>Depth separates overlapping paths. Ribbon width is the only quantitative edge encoding. Agent positions are schematic; route membership comes from the recorded profile.</figcaption>
-          </figure>
-
-          <div class="companion-charts">
-            <figure class="chart-figure">
-              <svg id="trajectory-chart" viewBox="0 0 520 270" role="img" aria-labelledby="trajectory-chart-title trajectory-chart-description">
-                <title id="trajectory-chart-title">True social latency through time</title>
-                <desc id="trajectory-chart-description">A chart area reserved for the checked replay, with the exact optimum identified as a reference.</desc>
-                <path class="static-axis" d="M58 22 V226 H500"></path>
-                <text class="static-chart-label" x="279" y="258">Round</text>
-                <text class="static-chart-note" x="279" y="130">Checked latency replay</text>
-              </svg>
-              <figcaption>Red is the selected seed. Black marks the exact finite-game optimum.</figcaption>
-            </figure>
-            <figure class="chart-figure">
-              <svg id="route-share-chart" viewBox="0 0 520 270" role="img" aria-labelledby="route-chart-title route-chart-description">
-                <title id="route-chart-title">Route shares through time</title>
-                <desc id="route-chart-description">A chart area reserved for the fraction of agents choosing each route class.</desc>
-                <path class="static-axis" d="M58 22 V226 H500"></path>
-                <text class="static-chart-label" x="279" y="258">Round</text>
-                <text class="static-chart-note" x="279" y="130">Checked route shares</text>
-              </svg>
-              <figcaption>Lines show the fraction of agents assigned to each recorded route class.</figcaption>
-            </figure>
-          </div>
+        <div id="results-status" class="results-status" aria-live="polite">
+          <span>Loading generated findings.</span>
+          <a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games/blob/main/docs/RESULTS.md">Open the generated results report</a>
         </div>
 
-        <div class="metric-summary" role="group" aria-label="Selected round metrics">
-          <div class="metric">
-            <p class="metric-label">Current social latency</p>
-            <p id="current-latency" class="metric-value">Not available</p>
-          </div>
-          <div class="metric">
-            <p class="metric-label">Exact optimum or reference</p>
-            <p id="optimum-reference" class="metric-value">Not available</p>
-          </div>
-          <div class="metric">
-            <p id="deviation-label" class="metric-label">Exploitability</p>
-            <p id="current-deviation" class="metric-value">Not available</p>
-          </div>
+        <div id="result-questions" class="result-questions">
+          <article data-result-question="best-response"><p class="result-kind">Empirical</p><h3>Did best response reach pure equilibria?</h3><p>The generated result will state how many checked selection runs ended with zero exploitability.</p></article>
+          <article data-result-question="selection"><p class="result-kind">Exact + empirical</p><h3>Did equilibrium mean one welfare outcome?</h3><p>Exact finite references and seed summaries will identify welfare-distinct equilibria.</p></article>
+          <article data-result-question="hedge"><p class="result-kind">Empirical</p><h3>Did Hedge reduce external regret?</h3><p>The generated result will compare the first positive checkpoint with the final horizon.</p></article>
+          <article data-result-question="q-learning"><p class="result-kind">Empirical</p><h3>How stable was independent Q-learning?</h3><p>The generated result will keep time-average and final-profile diagnostics distinct.</p></article>
+          <article data-result-question="tolls"><p class="result-kind">Empirical</p><h3>How often did tolls reduce terminal mean latency?</h3><p>The generated toll ablation will report matched algorithm and benchmark cells.</p></article>
+          <article data-result-question="exact"><p class="result-kind">Exact</p><h3>What do Pigou and Braess reveal?</h3><p>Complete finite calculations will be loaded from the exact artifact.</p></article>
         </div>
 
-        <p id="deviation-definition" class="metric-definition"><strong>Exploitability</strong> is the largest current cost reduction available to one agent through a unilateral route change.</p>
-        <p id="simulation-summary" class="state-summary" aria-live="polite">The static example shows the Pigou topology. No experimental value is shown until the checked data is available.</p>
-        <p id="simulation-caption" class="source-note">The replay uses a representative generated seed. It is not a browser-side stochastic rerun.</p>
-      </div>
-    </section>
+        <details class="ablation-details">
+          <summary>See every checked toll comparison</summary>
+          <div class="table-wrap"><table id="toll-table"><caption>Terminal mean true social latency over paired seeds</caption><thead><tr><th>Benchmark</th><th>Algorithm</th><th>No toll</th><th>With toll</th><th>Relative change</th></tr></thead><tbody><tr><td colspan="5">Generated comparisons load with JavaScript. The complete table is also in the results report.</td></tr></tbody></table></div>
+        </details>
 
-    <section class="results reading-column" aria-labelledby="results-title">
-      <p class="section-heading">Results</p>
-      <h2 id="results-title">What the checked suite found</h2>
-      <p>The rows below are generated from the checked full-suite output. Empirical claims describe 20 paired seeds and 500 learning rounds. Exact Pigou and Braess values come from complete finite-game or symmetry-reduced enumeration.</p>
-      <div id="findings-list" class="result-list">
-        <p class="source-note">Measured values remain available in the <a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games/blob/main/docs/RESULTS.md">generated results report</a> if the compact browser data cannot be read.</p>
-      </div>
-      <p class="source-note">Low regret concerns a time-average distribution, not the final pure route profile. Tolls are excluded from true latency. The 4/3 Pigou and Braess ratios are exact finite-game calculations, not estimates learned by the algorithms.</p>
-    </section>
+        <aside class="distinction" aria-labelledby="exact-empirical-title">
+          <p class="distinction-label" id="exact-empirical-title">Exact result versus empirical observation</p>
+          <p>Exact Pigou, Braess, parallel-link, and grid references exhaust the declared finite state space or exact symmetric load states. Learning outcomes summarize the configured seeds and horizon. Confidence intervals describe variation across those seeds, not a real-world traffic population.</p>
+        </aside>
 
-    <section class="implementation reading-column" aria-labelledby="implementation-title">
-      <p class="section-heading">How it works</p>
-      <h2 id="implementation-title">From routes to measured outcomes</h2>
-      <ol class="implementation-steps">
-        <li><div><h3>Model routes and costs</h3><p>Construct a directed network, finite path choices, and load-dependent edge latencies.</p></div></li>
-        <li><div><h3>Run repeated choices</h3><p>Apply one learning rule from deterministic seeded initial profiles under untolled or tolled private costs.</p></div></li>
-        <li><div><h3>Evaluate the outcome</h3><p>Compare true social latency, equilibrium stability, regret, exact welfare, and the effect of tolling.</p></div></li>
-      </ol>
-      <p>The implementation is a typed Python package with deterministic NumPy random generators, exact finite-game analysis, and generated replay data. The static site uses custom Scalable Vector Graphics (SVG) and vanilla JavaScript. It reads checked JavaScript Object Notation (JSON) and never reruns a stochastic learner in the browser.</p>
-    </section>
+        <h3>Limits travel with the findings</h3>
+        <ul class="limitations-list">
+          <li>This is not real traffic forecasting. Networks and latency functions are synthetic.</li>
+          <li>Agents are atomic and choose from finite route sets; omitted paths can matter.</li>
+          <li>Hyperparameters and the 500-round horizon are fixed configured choices.</li>
+          <li>Fictitious play assumes product-form empirical opponent beliefs.</li>
+          <li>Hedge receives stronger full-information feedback than Q-learning.</li>
+          <li>Independent Q-learning is stateless and faces nonstationary opponents.</li>
+          <li>Empirical outcomes are not universal convergence theorems.</li>
+          <li>Seed confidence intervals do not estimate an external transport population.</li>
+        </ul>
+      </section>
 
-    <section class="technical-details reading-column">
-      <h2 class="sr-only">Technical details and limitations</h2>
-      <details>
-        <summary>Technical details and limitations</summary>
-        <div class="details-copy">
-          <h3>Different solution concepts</h3>
-          <p>A pure Nash equilibrium has zero current-profile exploitability. An approximate equilibrium has small positive exploitability. Low external regret instead supports an empirical coarse correlated equilibrium for the time distribution. None of these terms means social optimum.</p>
-          <h3>Information assumptions</h3>
-          <p>Best response uses exact unilateral counterfactuals. Fictitious play uses product-form empirical beliefs and the full model. Hedge receives a full counterfactual cost vector. Independent Q-learning updates only its selected action from experienced cost.</p>
-          <h3>Exactness and accounting</h3>
-          <p>General exact analysis enumerates labelled profiles only below a configured threshold. Homogeneous games may use exact symmetry reduction. Toll revenue and generalized private cost are reported separately from true social latency.</p>
-          <h3>Scope</h3>
-          <p>The benchmarks use finite path sets, atomic agents, synthetic networks, and fixed monotone latency functions. Confidence intervals summarize seed variation for these configurations. They do not estimate a real transport population.</p>
-          <p class="documentation-links">Read the complete <a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games/blob/main/docs/THEORY.md">theory notes</a>, <a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games/blob/main/docs/EXPERIMENTS.md">experiment design</a>, <a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games/blob/main/docs/RESULTS.md">generated results</a>, and <a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games/blob/main/docs/LIMITATIONS.md">limitations</a>.</p>
-        </div>
-      </details>
-    </section>
+      <section id="implementation" class="chapter reading-column" aria-labelledby="implementation-title">
+        <p class="chapter-kicker">Chapter 12</p>
+        <h2 id="implementation-title">The mathematics in the Python package</h2>
+        <p>The site is an explanation layer over a typed implementation. These excerpts are short, real sections of the package rather than pseudocode rewritten for the page.</p>
+
+        <article class="code-excerpt">
+          <div class="code-heading"><div><p>Exact current counterfactuals</p><h3>Best-response update</h3></div><a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games/blob/main/src/efficient_equilibria/algorithms/best_response.py#L82-L106">best_response.py</a></div>
+          <pre><code><span class="code-name">costs</span> = game.counterfactual_costs(agent_index, current)
+current_cost = <span class="code-built-in">float</span>(costs[current[agent_index]])
+selected = choose_minimizer(
+    costs,
+    rng,
+    controls.tie_breaking,
+    controls.tolerance,
+)
+minimum = <span class="code-built-in">float</span>(np.min(costs))
+<span class="code-keyword">if</span> controls.strict_improvement:
+    should_move = minimum &lt; current_cost - controls.tolerance
+<span class="code-keyword">else</span>:
+    should_move = selected != current[agent_index] and minimum &lt;= current_cost + controls.tolerance
+
+previous_potential = potential_value(game, current)
+<span class="code-keyword">if</span> should_move:
+    updated = <span class="code-built-in">list</span>(current)
+    updated[agent_index] = selected
+    current = game.validate_profile(updated)
+    moves += 1
+    next_potential = potential_value(game, current)
+    <span class="code-keyword">if</span> next_potential &gt; previous_potential + controls.tolerance:
+        <span class="code-keyword">raise</span> RuntimeError(
+            <span class="code-string">"asynchronous improving response increased the relevant exact potential"</span>
+        )</code></pre>
+          <p>The chosen agent evaluates every active generalized-cost deviation, applies the strict test, and verifies that the relevant exact potential did not increase.</p>
+        </article>
+
+        <article class="code-excerpt">
+          <div class="code-heading"><div><p>Full-information learning</p><h3>Hedge's normalized log update</h3></div><a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games/blob/main/src/efficient_equilibria/algorithms/hedge.py#L73-L94">hedge.py</a></div>
+          <pre><code>counterfactual_costs = [
+    game.counterfactual_costs(agent_index, current)
+    <span class="code-keyword">for</span> agent_index <span class="code-keyword">in</span> <span class="code-built-in">range</span>(game.population)
+]
+recorder.record(current, step=round_index, action_probabilities=policies)
+
+learning_rate = scheduled_rate(
+    controls.learning_rate,
+    controls.learning_rate_schedule,
+    round_index,
+)
+<span class="code-keyword">for</span> agent_index, costs <span class="code-keyword">in</span> <span class="code-built-in">enumerate</span>(counterfactual_costs):
+    <span class="code-keyword">if</span> np.any(costs &lt; -controls.tolerance) or np.any(
+        costs &gt; cost_bounds[agent_index] + controls.tolerance
+    ):
+        <span class="code-keyword">raise</span> ValueError(
+            <span class="code-string">"observed generalized costs violate the population-load path bound"</span>
+        )
+    normalized_costs = costs / loss_scales[agent_index]
+    log_weights[agent_index] -= learning_rate * normalized_costs
+    <span class="code-comment"># Translation leaves softmax unchanged and prevents overflow/underflow drift.</span>
+    log_weights[agent_index] -= <span class="code-built-in">float</span>(np.max(log_weights[agent_index]))</code></pre>
+          <p>The learner uses all route counterfactuals. Division by the precomputed bound makes the cost scale explicit, while the final translation is purely numerical stabilization.</p>
+        </article>
+
+        <article class="code-excerpt">
+          <div class="code-heading"><div><p>Experienced feedback only</p><h3>Stateless independent Q update</h3></div><a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games/blob/main/src/efficient_equilibria/algorithms/independent_q.py#L101-L121">independent_q.py</a></div>
+          <pre><code>current = <span class="code-built-in">tuple</span>(
+    <span class="code-built-in">int</span>(rng.choice(game.action_counts[agent_index], p=policies[agent_index]))
+    <span class="code-keyword">for</span> agent_index <span class="code-keyword">in</span> <span class="code-built-in">range</span>(game.population)
+)
+
+<span class="code-comment"># This is the complete learner feedback path: no counterfactual cost enters it.</span>
+experienced_generalized_cost = game.profile_costs(current)[2]
+learning_rate = scheduled_rate(
+    controls.learning_rate,
+    controls.learning_rate_schedule,
+    round_index,
+)
+<span class="code-keyword">for</span> agent_index, action <span class="code-keyword">in</span> <span class="code-built-in">enumerate</span>(current):
+    reward = -<span class="code-built-in">float</span>(experienced_generalized_cost[agent_index])
+    q_values[agent_index][action] += learning_rate * (
+        reward - q_values[agent_index][action]
+    )
+    visit_counts[agent_index][action] += 1
+
+<span class="code-comment"># Exact counterfactual metrics below are evaluation only.</span>
+recorder.record(current, step=round_index, action_probabilities=policies)</code></pre>
+          <p>The comment marks a real information boundary: experienced generalized cost updates only the sampled action. The recorder may evaluate counterfactual regret afterward, but the Q learner never sees it.</p>
+        </article>
+
+        <article class="code-excerpt">
+          <div class="code-heading"><div><p>Mechanism intervention</p><h3>Discrete marginal-externality toll</h3></div><a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games/blob/main/src/efficient_equilibria/tolls.py#L34-L43">tolls.py</a></div>
+          <pre><code><span class="code-keyword">@dataclass</span>(frozen=<span class="code-keyword">True</span>, slots=<span class="code-keyword">True</span>)
+<span class="code-keyword">class</span> <span class="code-class">MarginalExternalityToll</span>:
+    <span class="code-string">"""Discrete Pigouvian toll `(k-1)(c(k)-c(k-1))`."""</span>
+
+    name: <span class="code-built-in">str</span> = <span class="code-string">"tolled"</span>
+
+    <span class="code-keyword">def</span> <span class="code-name">toll</span>(self, latency: LatencyFunction, load: <span class="code-built-in">int</span>, population: <span class="code-built-in">int</span>) -&gt; <span class="code-built-in">float</span>:
+        <span class="code-keyword">if</span> load &lt;= 0:
+            <span class="code-keyword">return</span> 0.0
+        <span class="code-keyword">return</span> <span class="code-built-in">float</span>((load - 1) * (latency.value(load, population) - latency.value(load - 1, population)))</code></pre>
+          <p>The implementation evaluates both latency terms with the actual game population, so normalized edges use <span class="math" aria-label="k over N">\(k/N\)</span> consistently.</p>
+        </article>
+
+        <h3>Reproduce and inspect</h3>
+        <p>The browser artifact is static. The full experiment, figure, and site-data stages remain explicit so the checked evidence can be rebuilt independently.</p>
+        <pre class="command-block"><code><span class="code-comment"># Complete numerical and package checks</span>
+make check
+
+<span class="code-comment"># Rebuild the checked full publication artifacts</span>
+make experiments
+make figures
+make site
+
+<span class="code-comment"># Serve the GitHub Pages artifact locally</span>
+python3 -m http.server 8000 --directory site
+
+<span class="code-comment"># In another terminal: all-condition Chromium QA</span>
+.venv/bin/python scripts/browser_qa.py --url http://localhost:8000/</code></pre>
+        <p class="documentation-links">Read the full <a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games/blob/main/docs/THEORY.md">theory notes</a>, <a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games/blob/main/docs/EXPERIMENTS.md">experiment design</a>, <a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games/blob/main/docs/RESULTS.md">generated results</a>, <a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games/blob/main/docs/LIMITATIONS.md">limitations</a>, and <a href="https://github.com/mihirrao-10/learning-efficient-equilibria-in-congestion-games/blob/main/docs/REFERENCES.md">references</a>.</p>
+      </section>
+    </article>
   </main>
 
   <footer class="project-footer">

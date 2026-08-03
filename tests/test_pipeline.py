@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -69,32 +71,54 @@ def test_static_site_has_required_backend_free_sources() -> None:
     )
     assert all(path.is_file() for path in required)
     app = (ROOT / "site" / "app.js").read_text(encoding="utf-8")
-    for generated_name in ("explorer.json", "findings.json"):
-        assert f"data/{generated_name}" in app
+    for generated_name in ("explorer.json", "exact.json", "findings.json"):
+        assert f'new URL("./data/{generated_name}", document.baseURI)' in app, (
+            f"{generated_name} must resolve relative to the GitHub Pages project subpath"
+        )
 
 
 def test_static_site_uses_shared_story_structure_and_checked_replay_contract() -> None:
     html = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
     app = (ROOT / "site" / "app.js").read_text(encoding="utf-8")
-
-    assert html.index('href="base.css"') < html.index('href="styles.css"')
-    sections = (
-        '<nav class="project-nav"',
-        '<section class="intro reading-column"',
-        '<section class="story reading-column"',
-        '<section class="interactive-section"',
-        '<section class="results reading-column"',
-        '<section class="implementation reading-column"',
-        '<section class="technical-details reading-column"',
-        '<footer class="project-footer"',
+    css = "\n".join(
+        (ROOT / "site" / name).read_text(encoding="utf-8")
+        for name in ("base.css", "styles.css")
     )
-    positions = [html.index(section) for section in sections]
+
+    assert html.index('href="./base.css"') < html.index('href="./styles.css"')
+    assert 'src="./app.js"' in html
+    chapters = (
+        (1, "puzzle"),
+        (2, "pigou"),
+        (3, "finite-game"),
+        (4, "equilibrium"),
+        (5, "potential"),
+        (6, "learning-rules"),
+        (7, "regret"),
+        (8, "tolls"),
+        (9, "braess"),
+        (10, "replay"),
+        (11, "results"),
+        (12, "implementation"),
+    )
+    positions = [html.index(f'<section id="{chapter_id}"') for _, chapter_id in chapters]
     assert positions == sorted(positions)
-    for label in ("The idea", "Interactive experiment", "Results", "How it works"):
-        assert f'<p class="section-heading">{label}</p>' in html
+    assert html.count('class="chapter-kicker">Chapter ') == len(chapters)
+    for number, chapter_id in chapters:
+        start = html.index(f'<section id="{chapter_id}"')
+        stop = positions[number] if number < len(chapters) else len(html)
+        assert f'class="chapter-kicker">Chapter {number}</p>' in html[start:stop]
+
+    assert html.count("@0.18.0") == 3
+    assert html.count('integrity="sha384-') >= 3
+    assert "katex.min.css" in html
+    assert "auto-render.min.js" in html
+    assert "renderMathInElement" in app
+    assert "<math" not in html.lower()
+    assert "equation-block" not in html + css
+    assert r"\operatorname{PoA}" in html
+
     assert 'data-network-preset="braess"' in html
-    assert "Scalable Vector Graphics (SVG)" in html
-    assert "JavaScript Object Notation (JSON)" in html
     for replay_field in (
         "profiles",
         "edge_loads",
@@ -107,6 +131,76 @@ def test_static_site_uses_shared_story_structure_and_checked_replay_contract() -
         assert replay_field in app
     assert "EXPECTED_SCHEMA_VERSION = 2" in app
     assert "Math.random" not in app
+    assert "window.__congestionQA" in app
+    assert "runMatrix" in app
+    assert "does not rerun stochastic learning" in html
+
+    real_snippets = {
+        "algorithms/best_response.py": "game.counterfactual_costs(agent_index, current)",
+        "algorithms/hedge.py": "log_weights[agent_index] -= learning_rate * normalized_costs",
+        "algorithms/independent_q.py": (
+            "experienced_generalized_cost = game.profile_costs(current)[2]"
+        ),
+        "tolls.py": "latency.value(load - 1, population)",
+    }
+    for source_path, implementation_marker in real_snippets.items():
+        assert source_path in html
+        assert implementation_marker in html
+
+
+def test_checked_static_default_matches_generated_pigou_initialization() -> None:
+    html = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+    explorer = _read_json(ROOT / "site" / "data" / "explorer.json")
+    replay = next(
+        item
+        for item in explorer["replays"]
+        if item["benchmark"] == "pigou"
+        and item["algorithm"] == "best_response"
+        and item["tolled"] is False
+    )
+    trajectory = replay["trajectory"]
+    reference = explorer["references"]["pigou"]["false"]
+
+    shell_match = re.search(r'<div class="interactive-shell"(?P<attrs>[^>]*)>', html)
+    assert shell_match is not None
+    attributes = dict(re.findall(r'(data-static-[\w-]+)="([^"]*)"', shell_match["attrs"]))
+
+    assert attributes["data-static-condition"] == "pigou:best_response:false"
+    assert int(attributes["data-static-frame"]) == trajectory["steps"][0] == 0
+    assert [int(value) for value in attributes["data-static-profile"].split(",")] == (
+        trajectory["profiles"][0]
+    )
+    assert float(attributes["data-static-social-latency"]) == pytest.approx(
+        trajectory["social_latency"][0]
+    )
+    assert float(attributes["data-static-exploitability"]) == pytest.approx(
+        trajectory["exploitability"][0]
+    )
+    assert float(attributes["data-static-optimum"]) == pytest.approx(
+        reference["optimal_social_latency"]
+    )
+
+    network = explorer["replay_networks"]["pigou:false"]
+    initial_loads = trajectory["edge_loads"][0]
+    assert html.count('class="static-network-edge') >= len(initial_loads)
+    for edge_id, load in zip(replay["edge_order"], initial_loads, strict=True):
+        assert f"<th>{edge_id}</th><td>{load}</td>" in html
+
+    route_counts = Counter(trajectory["profiles"][0])
+    for count, repetitions in Counter(route_counts.values()).items():
+        assert html.count(f"<strong>{count} agents") >= repetitions
+    assert f"{network['population']} agents" in html
+
+    metric_ids = {
+        "current-latency": trajectory["social_latency"][0],
+        "optimum-reference": reference["optimal_social_latency"],
+        "current-deviation": trajectory["exploitability"][0],
+    }
+    for element_id, expected in metric_ids.items():
+        match = re.search(rf'id="{element_id}"[^>]*>([^<]+)</', html)
+        assert match is not None
+        assert float(match.group(1)) == pytest.approx(expected)
+    assert str(replay["seed"]) in html
 
 
 def test_visible_site_sources_do_not_contain_forbidden_unicode_dashes() -> None:
